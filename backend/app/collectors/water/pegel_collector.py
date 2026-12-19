@@ -371,7 +371,9 @@ async def collect_water_levels():
 
     async with async_session() as session:
         for data in results:
-            entry = WaterLevel(**data)
+            # "kennwerte" ist nur Hilfsfeld fuer die Klassifizierung (steckt auch in raw_data),
+            # keine Spalte von WaterLevel
+            entry = WaterLevel(**{k: v for k, v in data.items() if k != "kennwerte"})
             session.add(entry)
         await session.commit()
 
