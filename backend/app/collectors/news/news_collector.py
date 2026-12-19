@@ -25,7 +25,7 @@ RSS_FEEDS = [
     {"name": "GA Siegburg", "bereich": "kern",
      "url": "https://ga.de/region/sieg-und-rhein/siegburg/feed.rss"},
     {"name": "Feuerwehr Troisdorf (Verein)", "bereich": "kern",
-     "url": "https://www.feuerwehr-troisdorf.de/?format=feed&type=rss"},
+     "url": "https://feuerwehr-troisdorf.de/?format=feed&type=rss"},
     # Buergerportal fuer Troisdorf. Ersetzt den abgeschalteten RSS-Kanal der
     # Stadt und ist die einzige verbliebene Quelle, die rein oertlich
     # berichtet — am 14.09.2026 als einzige mit der Jugendfeuerwehr-Grossuebung.
@@ -118,7 +118,10 @@ async def collect_news():
     logger.info("Collecting news from RSS feeds...")
     results = []
 
-    async with httpx.AsyncClient() as client:
+    # Eigene Kennung: feuerwehr-troisdorf.de sperrt den Standard-User-Agent
+    # "python-httpx" mit 403 (Quelle war dadurch seit Inbetriebnahme tot).
+    headers = {"User-Agent": "DRK-Troisdorf-Fruehwarnsystem/1.0 (+https://riegel-troisdorf.de/fruelage)"}
+    async with httpx.AsyncClient(headers=headers) as client:
         for feed_info in RSS_FEEDS:
             # Jeder Abruf wird gemeldet — auch und gerade der misslungene.
             # Vorher wurde eine Quelle, die nicht mit 200 antwortete, still
