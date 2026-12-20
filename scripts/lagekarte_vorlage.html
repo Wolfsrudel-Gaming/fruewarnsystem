@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stromausfall __ORT__ — Lagekarte</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--line:#e3e3df;--txt:#1a1a18;--muted:#6b6b66;
+      --drk:#e30613;--warn:#d97706;--ok:#15803d}
+@media (prefers-color-scheme:dark){:root{--bg:#17171a;--card:#202024;--line:#32323a;
+      --txt:#ececf0;--muted:#9a9aa4}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);
+     font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding-block:20px;padding-left:16px;padding-right:16px}
+header{margin-bottom:16px}
+.kicker{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--drk);
+        font-weight:700}
+h1{margin:4px 0 6px;font-size:26px;line-height:1.2;letter-spacing:-.01em}
+.sub{color:var(--muted);font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;
+       margin:16px 0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.stat b{display:block;font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}
+.stat span{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.stat.alarm b{color:var(--drk)}
+#map{height:clamp(340px,58vh,560px);border-radius:12px;border:1px solid var(--line);
+     background:var(--card);z-index:0}
+.row{display:grid;grid-template-columns:1fr;gap:16px;margin-top:16px}
+@media(min-width:860px){.row{grid-template-columns:1.25fr .75fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.card h2{margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.08em;
+         color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:5px 0;border-bottom:1px solid var(--line)}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
+tr:last-child td{border-bottom:none}
+.bar{height:4px;border-radius:2px;background:var(--drk);display:block;margin-top:3px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;color:var(--muted);
+        margin-top:10px;align-items:center}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:5px;
+     vertical-align:-1px}
+.vorher{background:color-mix(in srgb,var(--warn) 10%,transparent);
+        border-left:3px solid var(--warn);padding:11px 14px;border-radius:0 8px 8px 0;
+        font-size:13px;margin-top:14px}
+.leaflet-container{font:inherit}
+footer{margin-top:20px;font-size:11.5px;color:var(--muted);line-height:1.6}
+code{font-size:12px;background:color-mix(in srgb,var(--muted) 14%,transparent);
+     padding:1px 5px;border-radius:4px}
+</style></head><body>
+<div class="wrap">
+<header>
+  <div class="kicker">DRK Troisdorf · Frühwarnsystem</div>
+  <h1>Stromausfall __ORT__</h1>
+  <div class="sub">Stand __STAND__ · Quelle: Störungsauskunft der Netzbetreiber · <strong>unbestätigt</strong> — Bürgermeldungen, vom Netzbetreiber noch nicht bestätigt</div>
+</header>
+
+<div class="stats">
+  <div class="stat alarm"><b>__N__</b><span>Meldungen</span></div>
+  <div class="stat"><b>__STR__</b><span>Straßen betroffen</span></div>
+  <div class="stat"><b>__KM__ km</b><span>von Troisdorf</span></div>
+  <div class="stat alarm"><b>__RISIKO__</b><span>Gesamtrisiko</span></div>
+  <div class="stat"><b>__STUFE__</b><span>Einsatzerwartung</span></div>
+</div>
+
+<div id="map"></div>
+<div class="legend">
+  <span><span class="dot" style="background:var(--drk)"></span>Meldung Stromausfall</span>
+  <span><span class="dot" style="background:#2563eb"></span>Troisdorf (Mittelpunkt)</span>
+  <span>Heatmap: Dichte der Meldungen</span>
+  <span>Karte: © OpenStreetMap-Mitwirkende</span>
+</div>
+
+
+<div class="row">
+  <div class="card">
+    <h2>Betroffene Straßen</h2>
+    <table><thead><tr><th>Straße</th><th>Meldungen</th></tr></thead><tbody>__ROWS__</tbody></table>
+  </div>
+  <div class="card">
+    <h2>Einordnung</h2>
+    <table>
+      <tr><th>Zone</th><td>__ZONE__</td></tr>
+      <tr><th>Schwelle</th><td>__SCHWELLE__ Meldungen</td></tr>
+      <tr><th>Ausmaß</th><td>__AUSMASS__</td></tr>
+      <tr><th>Kategorie-Punkte</th><td>__PUNKTE__ / 100</td></tr>
+      <tr><th>Bestätigt</th><td>nein</td></tr>
+      <tr><th>Treiber</th><td>Stromnetz</td></tr>
+    </table>
+    <p style="font-size:12.5px;color:var(--muted);margin:10px 0 0">
+    Unbestätigte Bürgermeldungen bleiben bewusst unter einem vom Netzbetreiber
+    bestätigten Ausfall (85–95 Punkte). Sobald eine Bestätigung eintrifft,
+    steigt die Einstufung.</p>
+  </div>
+</div>
+
+<footer>
+  Kartendaten © OpenStreetMap-Mitwirkende, ODbL. Meldungen: api-public.stoerungsauskunft.de
+  (<code>usernotification</code>, Sektor Strom), abgerufen am __STAND__.
+  Einzelne Bürgermeldungen können Haussicherungen sein — erst ihre Häufung ist ein Signal.
+</footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.heat/0.2.0/leaflet-heat.js"></script>
+<script>
+const PUNKTE = __DATA__;
+const MITTE  = __MITTE__;
+const TROISDORF = __TD__;
+
+const map = L.map('map', {scrollWheelZoom:false}).setView(MITTE, 15);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+}).addTo(map);
+
+L.heatLayer(PUNKTE.map(p => [p.lat, p.lon, 1]), {
+  radius: 28, blur: 22, maxZoom: 17, minOpacity: .35,
+  gradient: {0.2:'#2563eb', 0.4:'#eab308', 0.65:'#f97316', 1:'#e30613'}
+}).addTo(map);
+
+PUNKTE.forEach(p => {
+  L.circleMarker([p.lat, p.lon], {
+    radius: 4, color:'#fff', weight:1, fillColor:'#e30613', fillOpacity:.95
+  }).addTo(map).bindPopup(
+    `<strong>${p.strasse || 'ohne Straßenangabe'}</strong><br>${p.plz || ''} ${p.ort || ''}` +
+    `<br>${p.km} km von Troisdorf` + (p.betreiber ? `<br><small>${p.betreiber}</small>` : '')
+  );
+});
+
+L.circleMarker(TROISDORF, {radius:8, color:'#fff', weight:2,
+  fillColor:'#2563eb', fillOpacity:1}).addTo(map)
+  .bindPopup('<strong>Troisdorf</strong><br>Mittelpunkt des Frühwarnsystems');
+
+map.fitBounds(L.latLngBounds(PUNKTE.map(p => [p.lat, p.lon]).concat([TROISDORF])),
+              {padding:[40,40]});
+</script>
+</body></html>
