@@ -11,7 +11,7 @@ from typing import Optional
 import httpx
 from sqlalchemy import select
 
-from app.models.database import async_session
+from app.models.database import async_session, nur_spalten
 from app.models.schemas import RiverShippingWarning
 
 logger = logging.getLogger(__name__)
@@ -49,7 +49,7 @@ async def collect_shipping_warnings():
 
         for data in all_warnings:
             if data["warning_id"] not in existing_ids:
-                session.add(RiverShippingWarning(**data))
+                session.add(RiverShippingWarning(**nur_spalten(RiverShippingWarning, data)))
                 new_count += 1
                 if data["warning_type"] in ("closure", "high_water", "low_water",
                                             "restriction"):

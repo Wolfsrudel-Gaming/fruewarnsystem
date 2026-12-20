@@ -4,7 +4,7 @@ from math import radians, sin, cos, sqrt, atan2
 
 import httpx
 
-from app.models.database import async_session
+from app.models.database import async_session, nur_spalten
 from app.models.schemas import LightningData
 
 logger = logging.getLogger(__name__)
@@ -94,7 +94,7 @@ async def collect_lightning():
 
     async with async_session() as session:
         for data in results:
-            entry = LightningData(**data)
+            entry = LightningData(**nur_spalten(LightningData, data))
             session.add(entry)
         await session.commit()
 

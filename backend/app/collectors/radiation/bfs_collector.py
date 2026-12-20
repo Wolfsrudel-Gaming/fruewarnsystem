@@ -3,7 +3,7 @@ from datetime import datetime
 
 import httpx
 
-from app.models.database import async_session
+from app.models.database import async_session, nur_spalten
 from app.models.schemas import RadiationReading
 
 logger = logging.getLogger(__name__)
@@ -217,7 +217,7 @@ async def collect_radiation():
 
     async with async_session() as session:
         for data in results:
-            entry = RadiationReading(**data)
+            entry = RadiationReading(**nur_spalten(RadiationReading, data))
             session.add(entry)
         await session.commit()
 

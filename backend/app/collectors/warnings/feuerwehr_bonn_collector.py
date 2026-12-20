@@ -5,7 +5,7 @@ from typing import Optional
 import httpx
 from sqlalchemy import select
 
-from app.models.database import async_session
+from app.models.database import async_session, nur_spalten
 from app.models.schemas import OfficialWarning
 
 logger = logging.getLogger(__name__)
@@ -93,7 +93,7 @@ async def collect_feuerwehr_bonn():
             )
             existing = (await session.execute(stmt)).scalar_one_or_none()
             if not existing:
-                entry = OfficialWarning(**data)
+                entry = OfficialWarning(**nur_spalten(OfficialWarning, data))
                 session.add(entry)
                 new_count += 1
                 logger.info(f"New Feuerwehr Bonn warning: {data['headline']}")

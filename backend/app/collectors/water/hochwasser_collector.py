@@ -8,7 +8,7 @@ from typing import Optional
 
 import httpx
 
-from app.models.database import async_session
+from app.models.database import async_session, nur_spalten
 from app.models.schemas import FloodWarningLevel
 
 logger = logging.getLogger(__name__)
@@ -57,7 +57,7 @@ async def collect_flood_warnings():
 
     async with async_session() as session:
         for data in all_results:
-            session.add(FloodWarningLevel(**data))
+            session.add(FloodWarningLevel(**nur_spalten(FloodWarningLevel, data)))
         await session.commit()
 
     logger.info("Collected %s flood warning readings", len(all_results))

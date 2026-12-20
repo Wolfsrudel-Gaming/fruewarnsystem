@@ -21,7 +21,7 @@ from datetime import datetime
 
 import httpx
 
-from app.models.database import async_session
+from app.models.database import async_session, nur_spalten
 from app.models.schemas import GridStatus
 
 logger = logging.getLogger(__name__)
@@ -90,7 +90,7 @@ async def collect_grid_status():
 
     async with async_session() as session:
         for data in results:
-            session.add(GridStatus(**data))
+            session.add(GridStatus(**nur_spalten(GridStatus, data)))
         await session.commit()
 
     logger.info("Collected %s grid status readings", len(results))

@@ -4,7 +4,7 @@ from datetime import datetime
 import httpx
 
 from app.config import settings
-from app.models.database import async_session
+from app.models.database import async_session, nur_spalten
 from app.models.schemas import FuelStation
 
 logger = logging.getLogger(__name__)
@@ -73,7 +73,7 @@ async def collect_fuel_prices():
 
     async with async_session() as session:
         for data in results:
-            entry = FuelStation(**data)
+            entry = FuelStation(**nur_spalten(FuelStation, data))
             session.add(entry)
         await session.commit()
 

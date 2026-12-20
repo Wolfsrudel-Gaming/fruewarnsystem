@@ -4,7 +4,7 @@ from datetime import datetime
 import httpx
 
 from app.config import settings
-from app.models.database import async_session
+from app.models.database import async_session, nur_spalten
 from app.models.schemas import TrafficEvent
 
 logger = logging.getLogger(__name__)
@@ -83,7 +83,7 @@ async def collect_traffic():
             stmt = select(TrafficEvent).where(TrafficEvent.event_id == data["event_id"])
             existing = (await session.execute(stmt)).scalar_one_or_none()
             if not existing:
-                entry = TrafficEvent(**data)
+                entry = TrafficEvent(**nur_spalten(TrafficEvent, data))
                 session.add(entry)
         await session.commit()
 

@@ -9,7 +9,7 @@ from typing import Optional
 import httpx
 from sqlalchemy import select
 
-from app.models.database import async_session
+from app.models.database import async_session, nur_spalten
 from app.models.schemas import TransitDisruption
 
 logger = logging.getLogger(__name__)
@@ -52,7 +52,7 @@ async def collect_transit_disruptions():
                 )
                 if existing.scalar_one_or_none():
                     continue
-            session.add(TransitDisruption(**data))
+            session.add(TransitDisruption(**nur_spalten(TransitDisruption, data)))
             new_count += 1
             if data["disruption_type"] in ("cancellation", "closure"):
                 logger.warning("TRANSIT: %s (%s)", data["title"][:120], data["line"])

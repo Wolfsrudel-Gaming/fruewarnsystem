@@ -5,7 +5,7 @@ from typing import Optional
 import httpx
 
 from app.config import settings
-from app.models.database import async_session
+from app.models.database import async_session, nur_spalten
 from app.models.schemas import OfficialWarning
 
 logger = logging.getLogger(__name__)
@@ -127,7 +127,7 @@ async def collect_official_warnings():
                 existing.raw_data = data.get("raw_data") or existing.raw_data
                 existing.is_active = bool(data.get("is_active", True))
             else:
-                session.add(OfficialWarning(**data))
+                session.add(OfficialWarning(**nur_spalten(OfficialWarning, data)))
 
         # Was nicht mehr geliefert wird, gilt als aufgehoben
         current_ids = {d["warning_id"] for d in unique_results}

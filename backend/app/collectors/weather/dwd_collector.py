@@ -8,7 +8,7 @@ from io import BytesIO
 import httpx
 
 from app.config import settings
-from app.models.database import async_session
+from app.models.database import async_session, nur_spalten
 from app.models.schemas import WeatherData
 
 logger = logging.getLogger(__name__)
@@ -100,7 +100,7 @@ async def collect_dwd_warnings():
             key = data["parameters"]["_key"]
             hit = by_key.get(key)
             if hit is None:
-                session.add(WeatherData(**data))
+                session.add(WeatherData(**nur_spalten(WeatherData, data)))
                 created += 1
             else:
                 # Der DWD schreibt laufende Warnungen fort (Ende, Text, Stufe)
@@ -148,7 +148,7 @@ async def collect_dwd_forecast():
 
     async with async_session() as session:
         for data in results:
-            entry = WeatherData(**data)
+            entry = WeatherData(**nur_spalten(WeatherData, data))
             session.add(entry)
         await session.commit()
 

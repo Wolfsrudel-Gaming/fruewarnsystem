@@ -5,7 +5,7 @@ from datetime import datetime
 
 import httpx
 
-from app.models.database import async_session
+from app.models.database import async_session, nur_spalten
 from app.models.schemas import ICUCapacity
 
 logger = logging.getLogger(__name__)
@@ -60,7 +60,7 @@ async def collect_icu_capacity():
 
     async with async_session() as session:
         for data in results:
-            session.add(ICUCapacity(**data))
+            session.add(ICUCapacity(**nur_spalten(ICUCapacity, data)))
         await session.commit()
 
     logger.info("Collected %s ICU capacity readings", len(results))

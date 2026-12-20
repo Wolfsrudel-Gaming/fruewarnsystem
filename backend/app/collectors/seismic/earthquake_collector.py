@@ -5,7 +5,7 @@ from math import radians, sin, cos, sqrt, atan2
 import httpx
 from sqlalchemy import select
 
-from app.models.database import async_session
+from app.models.database import async_session, nur_spalten
 from app.models.schemas import EarthquakeEvent
 
 logger = logging.getLogger(__name__)
@@ -222,7 +222,7 @@ async def collect_earthquakes():
 
         new_events = [e for e in unique_events if e["event_id"] not in existing_ids]
         for data in new_events:
-            entry = EarthquakeEvent(**data)
+            entry = EarthquakeEvent(**nur_spalten(EarthquakeEvent, data))
             session.add(entry)
         await session.commit()
 

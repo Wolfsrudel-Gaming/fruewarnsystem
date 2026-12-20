@@ -5,7 +5,7 @@ from datetime import datetime
 import httpx
 
 from app.config import settings
-from app.models.database import async_session
+from app.models.database import async_session, nur_spalten
 from app.models.schemas import FireRisk
 
 logger = logging.getLogger(__name__)
@@ -39,7 +39,7 @@ async def collect_fire_risk():
 
     async with async_session() as session:
         for data in results:
-            entry = FireRisk(**data)
+            entry = FireRisk(**nur_spalten(FireRisk, data))
             session.add(entry)
         await session.commit()
 

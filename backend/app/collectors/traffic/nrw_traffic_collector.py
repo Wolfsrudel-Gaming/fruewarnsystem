@@ -4,7 +4,7 @@ from typing import Optional
 
 import httpx
 
-from app.models.database import async_session
+from app.models.database import async_session, nur_spalten
 from app.models.schemas import TrafficEvent
 
 logger = logging.getLogger(__name__)
@@ -91,7 +91,7 @@ async def collect_nrw_traffic():
 
     async with async_session() as session:
         for data in results:
-            entry = TrafficEvent(**data)
+            entry = TrafficEvent(**nur_spalten(TrafficEvent, data))
             session.add(entry)
         await session.commit()
 

@@ -8,7 +8,7 @@ import httpx
 import feedparser
 
 from app.config import settings
-from app.models.database import async_session
+from app.models.database import async_session, nur_spalten
 from app.models.schemas import NewsItem
 from app.services.quellen_monitor import melde_abruf
 
@@ -181,7 +181,7 @@ async def collect_news():
             stmt = select(NewsItem).where(NewsItem.content_hash == data["content_hash"])
             existing = (await session.execute(stmt)).scalar_one_or_none()
             if not existing:
-                entry = NewsItem(**data)
+                entry = NewsItem(**nur_spalten(NewsItem, data))
                 session.add(entry)
                 new_items.append(data)
         await session.commit()

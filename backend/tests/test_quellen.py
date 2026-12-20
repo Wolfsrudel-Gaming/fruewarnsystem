@@ -225,6 +225,81 @@ def test_ausgemusterte_quellen_nennen_den_grund():
         assert grund and len(grund) > 8, name
 
 
+# --- Schutz gegen ein stilles Collector-Sterben ---
+
+def test_unbekannte_felder_werden_verworfen():
+    """Der Fehler vom 25.11.2026: Ein Hilfsfeld "kennwerte" kam in das Dict,
+    das an WaterLevel(**data) geht. Es ist keine Spalte — also brach
+    collect_water_levels bei JEDEM Lauf mit TypeError ab, fast einen Monat
+    lang unbemerkt. Der Fehler lag nicht beim Abrufen, sondern beim
+    Schreiben, und source_health misst nur den Abruf.
+    """
+    from app.models.database import nur_spalten
+    from app.models.schemas import WaterLevel
+
+    daten = {"station_id": "KOELN", "level_cm": 324.0,
+             "kennwerte": {"GlW": 139.0}}
+    sauber = nur_spalten(WaterLevel, daten)
+    assert "kennwerte" not in sauber
+    assert sauber["station_id"] == "KOELN"
+    WaterLevel(**sauber)          # darf nicht werfen
+
+
+def test_bekannte_felder_bleiben_unangetastet():
+    from app.models.database import nur_spalten
+    from app.models.schemas import WaterLevel
+
+    daten = {"station_id": "BONN", "level_cm": 315.0, "river": "Rhein"}
+    assert nur_spalten(WaterLevel, daten) == daten
+
+
+def test_verworfene_felder_werden_protokolliert(capsys=None):
+    """Verworfen, aber LAUT. Ein Tippfehler im Spaltennamen darf nicht der
+    neue stille Fehler werden."""
+    import logging
+    from app.models.database import nur_spalten
+    from app.models.schemas import WaterLevel
+
+    protokoll = []
+
+    class Mitschrift(logging.Handler):
+        def emit(self, record):
+            protokoll.append(record.getMessage())
+
+    logger = logging.getLogger("app.models.database")
+    h = Mitschrift()
+    logger.addHandler(h)
+    alte_stufe = logger.level
+    logger.setLevel(logging.WARNING)
+    try:
+        nur_spalten(WaterLevel, {"station_id": "X", "tippfehlr": 1})
+    finally:
+        logger.removeHandler(h)
+        logger.setLevel(alte_stufe)
+
+    assert any("tippfehlr" in m for m in protokoll), protokoll
+
+
+def test_jeder_collector_filtert_vor_dem_schreiben():
+    """Zwanzig Collectors bauen ihre Eintraege nach dem Muster
+    Modell(**data). Ein einziges zusaetzliches Feld legt jeden davon still.
+    Dieser Test haelt fest, dass keiner mehr ungefiltert schreibt.
+    """
+    import re
+    from pathlib import Path
+
+    wurzel = Path(__file__).resolve().parents[1] / "app" / "collectors"
+    ungefiltert = []
+    muster = re.compile(r"\b[A-Z][A-Za-z]+\(\*\*(data|entry|row)\)")
+    for datei in wurzel.rglob("*.py"):
+        for nr, zeile in enumerate(
+                datei.read_text(encoding="utf-8").splitlines(), 1):
+            if muster.search(zeile):
+                ungefiltert.append(f"{datei.name}:{nr}")
+    assert not ungefiltert, (
+        "ungefiltertes Modell(**data) gefunden: " + ", ".join(ungefiltert))
+
+
 if __name__ == "__main__":
     import traceback
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]

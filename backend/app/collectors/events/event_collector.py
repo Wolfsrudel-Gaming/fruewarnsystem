@@ -5,7 +5,7 @@ from typing import Optional
 import httpx
 from sqlalchemy import select, and_
 
-from app.models.database import async_session
+from app.models.database import async_session, nur_spalten
 from app.models.schemas import EventCalendar
 
 logger = logging.getLogger(__name__)
@@ -43,7 +43,7 @@ async def collect_events():
             )
             existing = (await session.execute(stmt)).scalar_one_or_none()
             if not existing:
-                entry = EventCalendar(**data)
+                entry = EventCalendar(**nur_spalten(EventCalendar, data))
                 session.add(entry)
                 new_count += 1
         await session.commit()

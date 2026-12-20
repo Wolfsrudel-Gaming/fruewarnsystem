@@ -31,7 +31,7 @@ import httpx
 from sqlalchemy import select
 
 from app.config import settings
-from app.models.database import async_session
+from app.models.database import async_session, nur_spalten
 from app.models.schemas import PowerOutage
 
 logger = logging.getLogger(__name__)
@@ -512,7 +512,7 @@ async def collect_power_outages():
                 hit.is_active = True
                 hit.is_fixed = False
             else:
-                session.add(PowerOutage(**data))
+                session.add(PowerOutage(**nur_spalten(PowerOutage, data)))
         await session.commit()
 
     counts = {k: sum(1 for e in entries if e["kind"] == k)
