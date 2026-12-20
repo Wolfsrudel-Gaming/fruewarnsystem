@@ -22,7 +22,10 @@ class LagebildScreen extends StatelessWidget {
             child: CircularProgressIndicator(color: AppColors.drkRed),
           );
         }
-        if (state.error != null && state.overview == null) {
+        // Nur wenn es NOCH NIE einen Stand gab, ist eine Fehlerseite richtig —
+        // dann ist meist die Server-URL falsch. Liegt ein Stand vor, wird er
+        // weiter gezeigt, mit Alter und Hinweis (siehe _verbindungsBanner).
+        if (state.error != null && !state.hasData) {
           return Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -59,6 +62,7 @@ class LagebildScreen extends StatelessWidget {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (state.error != null) _verbindungsBanner(state),
               // Die Einsatzerwartung steht vorn: Sie beantwortet die Frage,
               // auf die es ankommt — was folgt daraus für die Bereitschaft.
               // Das Gesamtrisiko beschreibt nur die Lage an sich und kann
@@ -376,4 +380,63 @@ Color waterLevelColor(String level) {
     case 'extreme_high': return AppColors.purple;
     default: return AppColors.textSecondary;
   }
+}
+
+/// Hinweis, dass der angezeigte Stand nicht mehr frisch ist.
+///
+/// Die Lage bleibt sichtbar. Eine leere Fehlerseite waere fuer ein
+/// Warnsystem die schlechtere Antwort als ein alter Stand mit Altersangabe —
+/// wer im Einsatz aufs Handy schaut, braucht die letzte bekannte Lage, nicht
+/// die Nachricht, dass gerade keine Verbindung besteht.
+Widget _verbindungsBanner(AppState state) {
+  final alter = state.dataAge;
+  String altText;
+  if (alter == null) {
+    altText = 'Stand unbekannt';
+  } else if (alter.inMinutes < 1) {
+    altText = 'Stand von gerade eben';
+  } else if (alter.inMinutes < 60) {
+    altText = 'Stand von vor ${alter.inMinutes} min';
+  } else {
+    final h = alter.inHours;
+    altText = 'Stand von vor $h ${h == 1 ? 'Stunde' : 'Stunden'}';
+  }
+
+  // Je laenger die Verbindung fehlt, desto deutlicher der Hinweis.
+  final ernst = (alter?.inMinutes ?? 0) >= 15 || state.failedAttempts >= 3;
+  final farbe = ernst ? AppColors.drkRed : AppColors.textMuted;
+
+  return Container(
+    margin: const EdgeInsets.only(bottom: 12),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+    decoration: BoxDecoration(
+      color: farbe.withValues(alpha: 0.10),
+      border: Border(left: BorderSide(color: farbe, width: 3)),
+      borderRadius: const BorderRadius.only(
+        topRight: Radius.circular(8), bottomRight: Radius.circular(8)),
+    ),
+    child: Row(
+      children: [
+        Icon(Icons.cloud_off, size: 18, color: farbe),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Keine Verbindung zum Server',
+                  style: TextStyle(color: farbe, fontSize: 13.5,
+                      fontWeight: FontWeight.w600)),
+              Text('$altText — die Lage kann sich geaendert haben',
+                  style: const TextStyle(
+                      color: AppColors.textMuted, fontSize: 12)),
+            ],
+          ),
+        ),
+        TextButton(
+          onPressed: state.refreshAll,
+          child: const Text('Neu laden', style: TextStyle(fontSize: 12.5)),
+        ),
+      ],
+    ),
+  );
 }

@@ -44,6 +44,21 @@ class AppState extends ChangeNotifier {
   String? error;
   bool wsConnected = false;
 
+  /// Wann zuletzt ein Abruf durchging. Solange ein Stand da ist, zeigt die
+  /// App ihn weiter — mit Alter und Hinweis — statt alles durch eine
+  /// Fehlermeldung zu ersetzen.
+  DateTime? lastSuccess;
+
+  /// Wie oft hintereinander der Abruf misslungen ist.
+  int failedAttempts = 0;
+
+  /// Gibt es überhaupt etwas anzuzeigen?
+  bool get hasData => overview != null;
+
+  /// Alter des angezeigten Standes.
+  Duration? get dataAge =>
+      lastSuccess == null ? null : DateTime.now().difference(lastSuccess!);
+
   /// Wird gesetzt, wenn per WebSocket ein kritischer Alarm (Score >= 80)
   /// eintrifft. Die UI zeigt dann den Vollbild-Alarm und ruft
   /// [clearCriticalAlert] auf.
@@ -179,7 +194,36 @@ class AppState extends ChangeNotifier {
         api.fetchAssessment(),
       ]);
 
-      overview = results[0] as OverviewData?;
+      // Der Lageüberblick ist der Gesundheitstest: Kommt er nicht, ist der
+      // Server nicht erreichbar, und dann wird GAR NICHTS übernommen.
+      //
+      // Vorher stand hier schlicht `overview = results[0]` und darunter
+      // `alerts = results[1] ?? []`. Ein einziger misslungener Durchlauf
+      // setzte damit alles zurück, und weil der Lagebild-Bildschirm bei
+      // `overview == null` die Fehlerseite zeigt, verschwand die komplette
+      // Lage hinter einem "Verbindung fehlgeschlagen". Genau das war der
+      // gemeldete Fehler: Die App verliert die Verbindung und zeigt nur noch
+      // Error.
+      //
+      // Dass die Listen dabei auf `[]` fielen statt auf `null`, machte es
+      // schlimmer: Ein fehlgeschlagener Abruf ist in der API-Schicht nicht
+      // von "es gibt nichts" zu unterscheiden (jede fetch-Methode gibt im
+      // Fehlerfall `[]` zurück). Deshalb entscheidet hier EIN Signal über
+      // alle — und nicht jede Liste für sich.
+      //
+      // Für ein Warnsystem ist ein alter Stand mit sichtbarem Alter brauchbar;
+      // eine leere Fehlerseite ist es nicht.
+      final neuesOverview = results[0] as OverviewData?;
+      if (neuesOverview == null) {
+        failedAttempts++;
+        error = 'Verbindung fehlgeschlagen';
+        wsConnected = _ws.isConnected;
+        loading = false;
+        notifyListeners();
+        return;
+      }
+
+      overview = neuesOverview;
       alerts = results[1] as List<AlertData>? ?? [];
       waterStations = results[2] as List<WaterStation>? ?? [];
       weatherWarnings = results[3] as List<WeatherWarning>? ?? [];
@@ -189,14 +233,18 @@ class AppState extends ChangeNotifier {
       officialWarnings = results[7] as List<OfficialWarningData>? ?? [];
       airQuality = results[8] as List<AirQualityReading>? ?? [];
       pendingFeedback = results[9] as List<AlertData>? ?? [];
-      // Fällt der Abruf aus, lieber den letzten Stand behalten als die
-      // Einsatzerwartung verschwinden zu lassen.
+
+      // Fällt nur dieser eine Abruf aus, lieber den letzten Stand behalten
+      // als die Einsatzerwartung verschwinden zu lassen.
       final neu = results[10] as DeploymentAssessment?;
       if (neu != null) {
         assessment = neu;
         await _meldeStufenwechsel(neu);
       }
-      error = overview == null ? 'Verbindung fehlgeschlagen' : null;
+
+      lastSuccess = DateTime.now();
+      failedAttempts = 0;
+      error = null;
 
       // Fallback: Kritische Alarme auch ohne WS-Event erkennen (z.B. App
       // war im Hintergrund, Poll findet neuen unquittierten Alarm >= 80).
@@ -204,6 +252,7 @@ class AppState extends ChangeNotifier {
         _maybeRaiseCritical(a);
       }
     } catch (e) {
+      failedAttempts++;
       error = 'Verbindung fehlgeschlagen';
     }
     wsConnected = _ws.isConnected;

@@ -175,6 +175,75 @@ WIDE_CLUSTER_RADIUS_KM = 25.0
 EXTREMLAGE_MIN_REPORTS = 500
 EXTREMLAGE_CLEAR_REPORTS = 1500
 
+# --- Wann eine Lage abgeklungen ist ----------------------------------------
+#
+# Am 20.12.2026 gemeldet: Nach der Wiederversorgung in Siegburg um 17:20 fuhr
+# die Lage nicht zurueck. Nachgeprueft, live um 20:52: Die 77 Buergermeldungen
+# standen immer noch in der API — disabled=false, isFixed=null, dateEnd=null,
+# alle drei bis vier Stunden alt.
+#
+# Der Grund: BUERGERMELDUNGEN WERDEN NIE ZURUECKGEZOGEN. Wer meldet, dass der
+# Strom weg ist, meldet nicht hinterher, dass er wieder da ist. Ein bestaetigter
+# Betreiber-Datensatz traegt ein Ende (dateEnd, isFixed) und verschwindet
+# ordentlich; eine Buergermeldung bleibt fuer immer stehen. Ohne Altersgrenze
+# bleibt die Buendelung damit auf Dauer aktiv, und das System kann aus einer
+# Lage, die es ueber Buergermeldungen erkannt hat, nie wieder herauskommen.
+#
+# Massgeblich ist nicht das Alter der AELTESTEN Meldung, sondern die STILLE
+# seit der juengsten: Ein laufender Ausfall erzeugt laufend neue Meldungen.
+# Kommt eine Weile nichts mehr nach, ist er vorbei. Am 20.12. war die juengste
+# Meldung von 17:29 — neun Minuten nach der Wiederversorgung, der uebliche
+# Nachlauf. Seitdem Stille.
+#
+# Die Zahlen sind bewusst grosszuegig: Lieber eine Stunde zu lang aufmerksam
+# bleiben als eine Lage zu frueh abblasen.
+
+# Einzelne Meldungen, die aelter sind, zaehlen gar nicht mehr mit — danach
+# sind sie Geschichte, nicht Lage.
+MELDUNG_MAX_ALTER_H = 8.0
+
+# Kommt in einer Buendelung so lange nichts Neues mehr nach, gilt sie als
+# abgeklungen.
+MELDE_STILLE_MINUTEN = 90.0
+
+
+def meldung_ist_frisch(roh_datum, jetzt=None) -> bool:
+    """Zaehlt diese Meldung noch zur aktuellen Lage?
+
+    Eine Meldung OHNE Datum wird behalten: Ein fehlendes Feld ist eine Luecke
+    und kein Beweis dafuer, dass es vorbei ist.
+    """
+    jetzt = jetzt or datetime.utcnow()
+    gemeldet = parse_api_date(roh_datum)
+    if gemeldet is None:
+        return True
+    alter_h = (jetzt - gemeldet).total_seconds() / 3600.0
+    # Meldungen aus der Zukunft (Zeitzonenversatz der Quelle) gelten als frisch.
+    return alter_h <= MELDUNG_MAX_ALTER_H
+
+
+def stille_minuten(members: list, jetzt=None):
+    """Wie lange kam in dieser Buendelung nichts Neues mehr?
+
+    None, wenn keine Meldung ein Datum traegt — dann laesst sich nichts
+    sagen, und es wird nicht abgeschaltet.
+    """
+    jetzt = jetzt or datetime.utcnow()
+    zeiten = [parse_api_date(m["row"].get("dateStart")) for m in members]
+    zeiten = [z for z in zeiten if z]
+    if not zeiten:
+        return None
+    return max(0.0, (jetzt - max(zeiten)).total_seconds() / 60.0)
+
+
+def ist_abgeklungen(members: list, jetzt=None) -> bool:
+    """Ist die Lage vorbei?"""
+    stille = stille_minuten(members, jetzt)
+    if stille is None:
+        return False
+    return stille > MELDE_STILLE_MINUTEN
+
+
 # Ein bestaetigter Betreiber-Datensatz steht fuer einen ganzen Strassenzug und
 # wiegt daher schwerer als eine einzelne Buergermeldung.
 CONFIRMED_RECORD_WEIGHT = 5
@@ -371,8 +440,22 @@ async def collect_power_outages():
 
     entries = []
     located = _locate(confirmed_raw) + _locate(reported_raw)
+    vorher = len(located)
     located = [e for e in located
-               if not e["row"].get("isFixed") and not e["row"].get("disabled")]
+               if not e["row"].get("isFixed") and not e["row"].get("disabled")
+               # Buergermeldungen werden nie zurueckgezogen und stehen sonst
+               # fuer immer in der API. Ohne Altersgrenze kaeme das System aus
+               # einer Lage nie wieder heraus.
+               and meldung_ist_frisch(e["row"].get("dateStart"))]
+    # Buendelungen, die die Schwelle reissen, bei denen aber seit Laengerem
+    # nichts Neues mehr nachkommt. Werden nicht ausgegeben und damit vom
+    # Abgleich unten deaktiviert — aber protokolliert, damit eine Entwarnung
+    # nachvollziehbar bleibt.
+    abgeklungen = []
+    veraltet = vorher - len(located)
+    if veraltet:
+        logger.debug("%d Meldungen aelter als %.0f h uebergangen",
+                     veraltet, MELDUNG_MAX_ALTER_H)
 
     by_zone = {ZONE_KERN: [], ZONE_NACHBARSCHAFT: [],
                ZONE_RHEIN_SIEG: [], ZONE_OUTSIDE: []}
@@ -424,6 +507,10 @@ async def collect_power_outages():
     for cl in cluster_by_radius(kern_reports, CLUSTER_RADIUS_KM):
         if len(cl["members"]) < MIN_CLUSTER_REPORTS:
             continue
+        if ist_abgeklungen(cl["members"]):
+            abgeklungen.append((_cities_of(cl), len(cl["members"]),
+                                stille_minuten(cl["members"])))
+            continue
         orte = _cities_of(cl)
         # Den tatsaechlichen Ort nennen. Vorher stand hier fest "Troisdorf" —
         # ein Ausfall in Siegburg waere damit als Troisdorfer Lage gemeldet
@@ -446,6 +533,10 @@ async def collect_power_outages():
         weight = report_weight(cl["members"])
         if weight < NACHBARSCHAFT_MIN_REPORTS:
             continue
+        if ist_abgeklungen(cl["members"]):
+            abgeklungen.append((_cities_of(cl), weight,
+                                stille_minuten(cl["members"])))
+            continue
         clear = weight >= NACHBARSCHAFT_CLEAR_REPORTS
         orte = _cities_of(cl)
         entries.append(_aggregate_entry(
@@ -463,6 +554,10 @@ async def collect_power_outages():
         weight = report_weight(cl["members"])
         if weight < GROSSLAGE_MIN_REPORTS:
             continue
+        if ist_abgeklungen(cl["members"]):
+            abgeklungen.append((_cities_of(cl), weight,
+                                stille_minuten(cl["members"])))
+            continue
         clear = weight >= GROSSLAGE_CLEAR_REPORTS
         cities = _cities_of(cl)
         entries.append(_aggregate_entry(
@@ -478,6 +573,10 @@ async def collect_power_outages():
     for cl in cluster_by_radius(by_zone[ZONE_OUTSIDE], WIDE_CLUSTER_RADIUS_KM):
         weight = report_weight(cl["members"])
         if weight < EXTREMLAGE_MIN_REPORTS:
+            continue
+        if ist_abgeklungen(cl["members"]):
+            abgeklungen.append((_cities_of(cl), weight,
+                                stille_minuten(cl["members"])))
             continue
         clear = weight >= EXTREMLAGE_CLEAR_REPORTS
         cities = _cities_of(cl)
@@ -518,6 +617,13 @@ async def collect_power_outages():
     counts = {k: sum(1 for e in entries if e["kind"] == k)
               for k in ("confirmed", "reported", "nachbarschaft",
                         "grosslage", "extremlage")}
+    for orte, gewicht, stille in abgeklungen:
+        logger.info(
+            "Stromausfall abgeklungen: %s, %s Meldungen, seit %.0f Minuten "
+            "nichts Neues mehr (Schwelle %.0f) — Lage wird zurueckgefahren",
+            ", ".join(orte) or "Umkreis", gewicht, stille or 0,
+            MELDE_STILLE_MINUTEN)
+
     logger.info(
         "Stromausfaelle — Kerngebiet (Troisdorf/Siegburg): %s bestaetigt, "
         "%s Melde-Cluster (ab %s) | Nachbarschaft: %s (ab %s) | "

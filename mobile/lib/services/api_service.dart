@@ -5,18 +5,45 @@ import '../models/api_models.dart';
 class ApiService {
   String baseUrl;
 
+  /// EIN Client für alle Abrufe.
+  ///
+  /// Vorher öffnete jeder Aufruf über `http.get` eine eigene Verbindung. Ein
+  /// Durchlauf fragt elf Endpunkte ab — das waren elf neue Verbindungen alle
+  /// paar Sekunden, und auf Mobilfunk reißt davon regelmäßig eine ab. Ein
+  /// wiederverwendeter Client hält die Verbindung offen.
+  final http.Client _client = http.Client();
+
   ApiService({this.baseUrl = 'http://10.0.2.2:8000'});
 
+  void dispose() => _client.close();
+
+  /// Ein kurzer Aussetzer darf keinen Fehler erzeugen.
+  ///
+  /// Vorher galt ein einziger misslungener Abruf sofort als "Verbindung
+  /// fehlgeschlagen". Bei einem Warnsystem, das im Minutentakt abfragt, ist
+  /// ein einzelner Aussetzer aber der Normalfall — erst mehrere hintereinander
+  /// sind ein echtes Problem.
+  static const int _versuche = 2;
+  static const Duration _wartenVorWiederholung = Duration(milliseconds: 600);
+
   Future<Map<String, dynamic>?> _getJson(String path) async {
-    try {
-      final resp = await http.get(
-        Uri.parse('$baseUrl$path'),
-        headers: {'Accept': 'application/json'},
-      ).timeout(const Duration(seconds: 15));
-      if (resp.statusCode == 200) {
-        return jsonDecode(resp.body) as Map<String, dynamic>;
+    for (var versuch = 1; versuch <= _versuche; versuch++) {
+      try {
+        final resp = await _client.get(
+          Uri.parse('$baseUrl$path'),
+          headers: {'Accept': 'application/json'},
+        ).timeout(const Duration(seconds: 15));
+        if (resp.statusCode == 200) {
+          return jsonDecode(resp.body) as Map<String, dynamic>;
+        }
+        // Serverseitige Fehler (5xx) sind oft vorübergehend, 4xx nicht —
+        // einen Tippfehler im Pfad wiederholt zu senden bringt nichts.
+        if (resp.statusCode < 500) return null;
+      } catch (_) {
+        // Zeitüberschreitung oder Verbindungsabbruch: noch einmal versuchen.
       }
-    } catch (_) {}
+      if (versuch < _versuche) await Future.delayed(_wartenVorWiederholung);
+    }
     return null;
   }
 

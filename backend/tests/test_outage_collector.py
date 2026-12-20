@@ -312,6 +312,117 @@ def test_real_pulheim_cluster_is_no_extremlage():
     assert 37 < EXTREMLAGE_MIN_REPORTS
 
 
+# --- Wann eine Lage abgeklungen ist ---
+#
+# Gemeldet am 20.12.2026: Nach der Wiederversorgung in Siegburg um 17:20 fuhr
+# die Lage nicht zurueck. Nachgeprueft um 20:52: Die 77 Buergermeldungen
+# standen immer noch in der API — disabled=false, isFixed=null, dateEnd=null,
+# alle drei bis vier Stunden alt. Buergermeldungen werden nie zurueckgezogen.
+
+from datetime import datetime, timedelta  # noqa: E402
+
+JETZT = datetime(2026, 12, 20, 20, 52)
+
+
+def _meldung(vor_stunden):
+    zeit = JETZT - timedelta(hours=vor_stunden)
+    return {"row": {"dateStart": zeit.strftime("%m/%d/%Y %H:%M:%S")}}
+
+
+def test_alte_meldung_zaehlt_nicht_mehr():
+    from app.collectors.power.outage_collector import (
+        MELDUNG_MAX_ALTER_H, meldung_ist_frisch,
+    )
+    frisch = (JETZT - timedelta(hours=1)).strftime("%m/%d/%Y %H:%M:%S")
+    alt = (JETZT - timedelta(hours=MELDUNG_MAX_ALTER_H + 1)).strftime(
+        "%m/%d/%Y %H:%M:%S")
+    assert meldung_ist_frisch(frisch, JETZT)
+    assert not meldung_ist_frisch(alt, JETZT)
+
+
+def test_meldung_ohne_datum_wird_behalten():
+    """Ein fehlendes Feld ist eine Luecke und kein Beweis dafuer, dass es
+    vorbei ist. Eine Meldung wegzuwerfen, weil die Quelle das Datum nicht
+    mitliefert, waere der teurere Fehler."""
+    from app.collectors.power.outage_collector import meldung_ist_frisch
+    assert meldung_ist_frisch(None, JETZT)
+    assert meldung_ist_frisch("", JETZT)
+    assert meldung_ist_frisch("kein Datum", JETZT)
+
+
+def test_stille_zaehlt_ab_der_juengsten_meldung():
+    """Massgeblich ist nicht das Alter der AELTESTEN Meldung, sondern die
+    Stille seit der juengsten: Ein laufender Ausfall erzeugt laufend neue
+    Meldungen."""
+    from app.collectors.power.outage_collector import stille_minuten
+    lage = [_meldung(5), _meldung(4), _meldung(0.5)]
+    assert abs(stille_minuten(lage, JETZT) - 30) < 1
+
+
+def test_siegburger_lage_gilt_als_abgeklungen():
+    """Die echte Lage: aelteste Meldung 16:07, juengste 17:29, Pruefzeit
+    20:52. Die juengste kam neun Minuten nach der Wiederversorgung — der
+    uebliche Nachlauf. Seitdem Stille."""
+    from app.collectors.power.outage_collector import ist_abgeklungen
+    siegburg = [_meldung(4.75), _meldung(3.38)]
+    assert ist_abgeklungen(siegburg, JETZT)
+
+
+def test_laufender_ausfall_gilt_nicht_als_abgeklungen():
+    from app.collectors.power.outage_collector import ist_abgeklungen
+    laufend = [_meldung(2), _meldung(1), _meldung(0.2)]
+    assert not ist_abgeklungen(laufend, JETZT)
+
+
+def test_ohne_jedes_datum_wird_nicht_abgeschaltet():
+    """Laesst sich nichts sagen, wird nichts abgeblasen."""
+    from app.collectors.power.outage_collector import (
+        ist_abgeklungen, stille_minuten,
+    )
+    ohne = [{"row": {}}, {"row": {"dateStart": None}}]
+    assert stille_minuten(ohne, JETZT) is None
+    assert not ist_abgeklungen(ohne, JETZT)
+
+
+def test_leere_buendelung_bricht_nicht():
+    from app.collectors.power.outage_collector import (
+        ist_abgeklungen, stille_minuten,
+    )
+    assert stille_minuten([], JETZT) is None
+    assert not ist_abgeklungen([], JETZT)
+
+
+def test_meldung_aus_der_zukunft_gilt_als_frisch():
+    """Zeitzonenversatz der Quelle darf keine Meldung verwerfen."""
+    from app.collectors.power.outage_collector import meldung_ist_frisch
+    zukunft = (JETZT + timedelta(hours=2)).strftime("%m/%d/%Y %H:%M:%S")
+    assert meldung_ist_frisch(zukunft, JETZT)
+
+
+def test_abklingfristen_sind_grosszuegig():
+    """Lieber eine Stunde zu lang aufmerksam bleiben als eine Lage zu frueh
+    abblasen. Die Stille muss laenger sein als eine uebliche Meldeluecke."""
+    from app.collectors.power.outage_collector import (
+        MELDE_STILLE_MINUTEN, MELDUNG_MAX_ALTER_H,
+    )
+    assert MELDE_STILLE_MINUTEN >= 60
+    assert MELDUNG_MAX_ALTER_H >= 4
+    # Das Hoechstalter muss ueber der Stillefrist liegen, sonst faellt eine
+    # Meldung schon raus, bevor die Stille ueberhaupt messbar wird.
+    assert MELDUNG_MAX_ALTER_H * 60 > MELDE_STILLE_MINUTEN
+
+
+def test_bestaetigte_ausfaelle_brauchen_keine_abklingfrist():
+    """Ein Betreiber-Datensatz traegt ein Ende (dateEnd, isFixed) und
+    verschwindet ordentlich aus der Quelle. Nur Buergermeldungen bleiben
+    stehen — deshalb greift die Frist dort."""
+    from app.collectors.power.outage_collector import is_confirmed_record
+    bestaetigt = {"type": 1, "operatorId": 402, "dateEnd": "12/20/2026 19:05:27"}
+    buerger = {"sectorType": 1, "comment": "kein Strom"}
+    assert is_confirmed_record(bestaetigt)
+    assert not is_confirmed_record(buerger)
+
+
 if __name__ == "__main__":
     import traceback
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
