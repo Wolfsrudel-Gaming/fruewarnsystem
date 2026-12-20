@@ -1397,6 +1397,45 @@ async def _calc_health_score(session) -> dict:
     }
 
 
+# Buergermeldungen im Kerngebiet nach Ausmass. Die Stufen bleiben bewusst
+# unter einem bestaetigten Ausfall (85 bis 95) — unbestaetigt bleibt
+# unbestaetigt, egal wie viele es sind. Aber ein flaechiger Ausfall muss sich
+# von einem Strassenzug unterscheiden lassen.
+AUSFALL_MEHRERE_STRASSEN = 10
+AUSFALL_FLAECHIG = 25
+AUSFALL_PUNKTE_STRASSENZUG = 60
+AUSFALL_PUNKTE_MEHRERE = 70
+AUSFALL_PUNKTE_FLAECHIG = 80
+
+
+def unbestaetigter_ausfall_punkte(anzahl) -> int:
+    """Punktwert eines unbestaetigten Ausfalls nach Zahl der Meldungen.
+
+    Reine Funktion, damit die Abstufung pruefbar bleibt.
+    """
+    try:
+        anzahl = int(anzahl or 0)
+    except (TypeError, ValueError):
+        anzahl = 0
+    if anzahl >= AUSFALL_FLAECHIG:
+        return AUSFALL_PUNKTE_FLAECHIG
+    if anzahl >= AUSFALL_MEHRERE_STRASSEN:
+        return AUSFALL_PUNKTE_MEHRERE
+    return AUSFALL_PUNKTE_STRASSENZUG
+
+
+def _ausmass_text(anzahl) -> str:
+    try:
+        anzahl = int(anzahl or 0)
+    except (TypeError, ValueError):
+        anzahl = 0
+    if anzahl >= AUSFALL_FLAECHIG:
+        return "flaechiger Ausfall"
+    if anzahl >= AUSFALL_MEHRERE_STRASSEN:
+        return "mehrere Strassenzuege"
+    return "einzelner Strassenzug"
+
+
 async def _calc_power_score(session) -> dict:
     """Bewertet die Stromlage.
 
@@ -1430,6 +1469,14 @@ async def _calc_power_score(session) -> dict:
             quelle = "Grosslage im Rhein-Sieg-Kreis"
             grund = (f"{count} Meldungen um {o.city or 'den Kreis'} ({d:.0f} km) — "
                      f"flaechiger Ausfall im eigenen Kreisgebiet")
+        elif o.kind == "nachbarschaft":
+            # Direkt angrenzende Kommune. Bei einer Lage in Siegburg rueckt
+            # Troisdorf ohnehin mit aus; die uebrigen Nachbarorte liegen nah
+            # genug, dass ein flaechiger Ausfall Kraefte bindet.
+            score = 65 if count >= 60 else 50
+            quelle = "Stromausfall in der Nachbarschaft"
+            grund = (f"{count} Meldungen aus {o.city or 'der Nachbarschaft'} "
+                     f"({d:.0f} km) — angrenzende Kommune")
         elif o.kind == "extremlage":
             # Ausserhalb: nur noch als moegliche Amtshilfe-Lage relevant
             score = 60 if count >= 1500 else 45
@@ -1443,13 +1490,18 @@ async def _calc_power_score(session) -> dict:
             if o.expected_end:
                 grund += f", voraussichtlich bis {o.expected_end.strftime('%H:%M')}"
         else:
-            # Buergermeldungen aus Troisdorf: frueher, aber unsicherer Hinweis.
-            # Viele Meldungen erhoehen die Verlaesslichkeit.
-            confidence = min(1.0, 0.4 + 0.1 * count)
-            score = 85 * confidence * 0.7
-            quelle = "Buergermeldungen Troisdorf (unbestaetigt)"
-            grund = (f"{count} Meldungen aus {o.city or 'Troisdorf'} — "
-                     f"vom Netzbetreiber noch nicht bestaetigt")
+            # Buergermeldungen aus dem Kerngebiet: frueher, aber unbestaetigter
+            # Hinweis. Mehr Meldungen heissen zweierlei — verlaesslicher UND
+            # groesser. Die alte Formel 0,4 + 0,1 * Anzahl war schon bei sechs
+            # Meldungen am Anschlag: Ein einzelner Strassenzug und ein Ausfall
+            # ueber die halbe Stadt bekamen denselben Wert. Bei einem
+            # flaechigen Ausfall in Siegburg (76 Meldungen aus acht Strassen)
+            # liess sich genau das nicht mehr ausdruecken.
+            score = unbestaetigter_ausfall_punkte(count)
+            quelle = "Buergermeldungen Kerngebiet (unbestaetigt)"
+            grund = (f"{count} Meldungen aus {o.city or 'dem Kerngebiet'} — "
+                     f"{_ausmass_text(count)}, vom Netzbetreiber noch nicht "
+                     f"bestaetigt")
 
         contributions.append(_contrib(
             source=quelle,
@@ -1461,10 +1513,18 @@ async def _calc_power_score(session) -> dict:
         ))
         outage_score = max(outage_score, score)
 
+    nachbarschaft = [o for o in outages if o.kind == "nachbarschaft"]
+
     if confirmed:
-        outage_detail = f"{len(confirmed)} bestaetigte Stromausfaelle in Troisdorf"
+        outage_detail = (f"{len(confirmed)} bestaetigte Stromausfaelle im "
+                         f"Kerngebiet")
     elif reported:
-        outage_detail = f"{len(reported)} unbestaetigte Meldungscluster in Troisdorf"
+        outage_detail = (f"{len(reported)} unbestaetigte Meldungscluster im "
+                         f"Kerngebiet")
+    elif nachbarschaft:
+        groesste = max(nachbarschaft, key=lambda o: o.report_count or 0)
+        outage_detail = (f"Stromausfall in {groesste.city or 'der Nachbarschaft'}: "
+                         f"{groesste.report_count} Meldungen")
     elif grosslagen:
         biggest = max(grosslagen, key=lambda o: o.report_count or 0)
         outage_detail = (f"Grosslage im Kreis: {biggest.report_count} Meldungen "

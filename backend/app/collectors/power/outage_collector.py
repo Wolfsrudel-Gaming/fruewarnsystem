@@ -48,49 +48,101 @@ HEADERS = {
 
 REQUEST_TIMEOUT = 30
 
-# --- Drei Relevanzzonen ------------------------------------------------------
+# --- Vier Relevanzzonen ------------------------------------------------------
 # Je weiter weg, desto groesser muss ein Ereignis sein, um ueberhaupt
 # einsatzrelevant zu werden:
 #
-#   Troisdorf        -> jeder Ausfall zaehlt
+#   Kerngebiet       -> jeder Ausfall zaehlt
+#   Nachbarschaft    -> spuerbare Lagen
 #   Rhein-Sieg-Kreis -> nur Grosslagen
 #   ausserhalb       -> nur Extremlagen
 #
-# Ein einzelner Trafoschaden in Siegburg ist fuer Troisdorf kein Anlass; ein
-# flaechiger Ausfall im Kreis dagegen sehr wohl.
+# WARUM SIEGBURG INS KERNGEBIET GEHOERT
+# Am 20.12.2026 gemeldet: Bei einem flaechigen Stromausfall in Siegburg sagte
+# die App "nichts los". Nachgeprueft, live: 76 Buergermeldungen in der Region,
+# fast alle aus Siegburg — Kaiserstrasse, Wilhelmstrasse, Bachstrasse,
+# Friedrich-Ebert-Strasse, Siegburg West, allesamt rund 4 km vom Mittelpunkt.
+# Siegburg lag in der Kreiszone, und deren Schwelle sind 100 Meldungen. 76 von
+# 100 — also offiziell Ruhe.
+#
+# Die Einsatzwirklichkeit ist eine andere: Bei jeder Lage in Siegburg rueckt
+# Troisdorf sofort mit aus. Damit ist Siegburg keine Kreisgemeinde wie Windeck,
+# sondern Kerngebiet. Der frueher hier stehende Satz "Ein einzelner
+# Trafoschaden in Siegburg ist fuer Troisdorf kein Anlass" war schlicht falsch.
+#
+# Nebenbei zeigte sich ein zweites Problem: geo.py fuehrt Siegburg seit jeher
+# in KERNGEBIET, dieser Collector hatte seine eigene Zuordnung ueber
+# Postleitzahlen — zwei Ortsmodelle im selben System, die auseinanderliefen.
+# Ein Test haelt sie jetzt zusammen.
+#
+# Und ein drittes: Zwischen 3 Meldungen (Kerngebiet) und 100 (Kreis) klaffte
+# nichts. Sankt Augustin liegt 5 km entfernt und haette denselben Fehler
+# ausgeloest wie Siegburg, nur naechste Woche. Dafuer die Nachbarschaftszone.
 
-ZONE_TROISDORF = "troisdorf"
+ZONE_KERN = "kerngebiet"
+ZONE_NACHBARSCHAFT = "nachbarschaft"
 ZONE_RHEIN_SIEG = "rhein_sieg"
 ZONE_OUTSIDE = "ausserhalb"
 
-TROISDORF_PLZ = {"53840", "53842", "53844"}
+# Alter Name, damit nichts still auf einen unbekannten Wert laeuft.
+ZONE_TROISDORF = ZONE_KERN
 
-# Die uebrigen 18 Kommunen des Rhein-Sieg-Kreises. Bewusst als Liste statt als
+# Kerngebiet: Troisdorf und Siegburg. Deckungsgleich mit geo.KERNGEBIET.
+TROISDORF_PLZ = {"53840", "53842", "53844"}
+SIEGBURG_PLZ = {"53721"}
+KERN_PLZ = TROISDORF_PLZ | SIEGBURG_PLZ
+
+# Nachbarschaft: die direkt angrenzenden Kommunen. Deckungsgleich mit den
+# Orten in geo.NACHBARSCHAFT.
+NACHBARSCHAFT_PLZ = {
+    "53757",  # Sankt Augustin
+    "53859",  # Niederkassel
+    "53797",  # Lohmar
+    "53773",  # Hennef (Sieg)
+}
+
+# Postleitzahl -> Ortsname. Dient der Pruefung gegen geo.py: Dort steht das
+# Ortsmodell des Systems in Worten, hier in Postleitzahlen. Dass beide
+# auseinanderliefen, war die Ursache des Siegburg-Fehlers — ein Test haelt sie
+# jetzt zusammen.
+PLZ_ORTE = {
+    "53840": "Troisdorf", "53842": "Troisdorf", "53844": "Troisdorf",
+    "53721": "Siegburg",
+    "53757": "Sankt Augustin", "53859": "Niederkassel",
+    "53797": "Lohmar", "53773": "Hennef",
+    "53347": "Alfter", "53604": "Bad Honnef", "53332": "Bornheim",
+    "53783": "Eitorf", "53639": "Koenigswinter", "53340": "Meckenheim",
+    "53804": "Much", "53819": "Neunkirchen-Seelscheid", "53359": "Rheinbach",
+    "53809": "Ruppichteroth", "53913": "Swisttal", "53343": "Wachtberg",
+    "51570": "Windeck",
+}
+
+# Die uebrigen Kommunen des Rhein-Sieg-Kreises. Bewusst als Liste statt als
 # Radius: der Kreis reicht im Osten (Windeck) deutlich weiter als im Westen.
 RHEIN_SIEG_PLZ = {
     "53347",  # Alfter
     "53604",  # Bad Honnef
     "53332",  # Bornheim
     "53783",  # Eitorf
-    "53773",  # Hennef (Sieg)
     "53639",  # Koenigswinter
-    "53797",  # Lohmar
     "53340",  # Meckenheim
     "53804",  # Much
     "53819",  # Neunkirchen-Seelscheid
-    "53859",  # Niederkassel
     "53359",  # Rheinbach
     "53809",  # Ruppichteroth
-    "53757",  # Sankt Augustin
-    "53721",  # Siegburg
     "53913",  # Swisttal
     "53343",  # Wachtberg
     "51570",  # Windeck
 }
 
 # Nur wenn eine Meldung gar keine PLZ mitbringt, entscheidet die Entfernung.
-TROISDORF_FALLBACK_RADIUS_KM = 7.0
+# Siegburg liegt rund 4 km vom Mittelpunkt, die Nachbarkommunen 5 bis 14 km.
+KERN_FALLBACK_RADIUS_KM = 7.0
+NACHBARSCHAFT_FALLBACK_RADIUS_KM = 15.0
 KREIS_FALLBACK_RADIUS_KM = 25.0
+
+# Alter Name beibehalten
+TROISDORF_FALLBACK_RADIUS_KM = KERN_FALLBACK_RADIUS_KM
 
 # Umkreis, in dem ueberhaupt gesucht wird
 WIDE_RADIUS_KM = 150.0
@@ -99,6 +151,18 @@ WIDE_RADIUS_KM = 150.0
 # eine Haussicherung sein, mehrere dicht beieinander sind ein Signal.
 CLUSTER_RADIUS_KM = 3.0
 MIN_CLUSTER_REPORTS = 3
+
+# Nachbarschaft: direkt angrenzende Kommunen. Mehr als eine Strasse, aber
+# weit unterhalb einer Kreis-Grosslage.
+#
+# Die Zahl 15 ist eine Setzung, keine Messung: Im Kerngebiet stehen 3
+# Meldungen fuer einen Strassenzug; 15 bedeuten mehrere Strassen und damit
+# etwas, das ueber eine Haussicherung hinausgeht. Erfahrungswerte dazu gibt es
+# noch nicht — sobald die Rueckmeldungen welche hergeben, gehoert die Zahl
+# nachgezogen.
+NACHBARSCHAFT_CLUSTER_RADIUS_KM = 5.0
+NACHBARSCHAFT_MIN_REPORTS = 15
+NACHBARSCHAFT_CLEAR_REPORTS = 60
 
 # Grosslage im Kreis: mittlere Buendelung, spuerbare Groesse
 KREIS_CLUSTER_RADIUS_KM = 10.0
@@ -206,16 +270,20 @@ def zone_of(postal_code, distance_km) -> str:
     """
     if postal_code:
         plz = str(postal_code).strip()
-        if plz in TROISDORF_PLZ:
-            return ZONE_TROISDORF
+        if plz in KERN_PLZ:
+            return ZONE_KERN
+        if plz in NACHBARSCHAFT_PLZ:
+            return ZONE_NACHBARSCHAFT
         if plz in RHEIN_SIEG_PLZ:
             return ZONE_RHEIN_SIEG
         return ZONE_OUTSIDE
 
     if distance_km is None:
         return ZONE_OUTSIDE
-    if distance_km <= TROISDORF_FALLBACK_RADIUS_KM:
-        return ZONE_TROISDORF
+    if distance_km <= KERN_FALLBACK_RADIUS_KM:
+        return ZONE_KERN
+    if distance_km <= NACHBARSCHAFT_FALLBACK_RADIUS_KM:
+        return ZONE_NACHBARSCHAFT
     if distance_km <= KREIS_FALLBACK_RADIUS_KM:
         return ZONE_RHEIN_SIEG
     return ZONE_OUTSIDE
@@ -306,16 +374,17 @@ async def collect_power_outages():
     located = [e for e in located
                if not e["row"].get("isFixed") and not e["row"].get("disabled")]
 
-    by_zone = {ZONE_TROISDORF: [], ZONE_RHEIN_SIEG: [], ZONE_OUTSIDE: []}
+    by_zone = {ZONE_KERN: [], ZONE_NACHBARSCHAFT: [],
+               ZONE_RHEIN_SIEG: [], ZONE_OUTSIDE: []}
     for e in located:
         by_zone[e["zone"]].append(e)
 
-    # === Troisdorf: jeder Ausfall zaehlt ===================================
+    # === Kerngebiet (Troisdorf und Siegburg): jeder Ausfall zaehlt =========
 
     # Ein Ausfall wird teils als mehrere Datensaetze (Strassenzuege) geliefert.
     # Zusammenfassen ueber Betreiber + PLZ + Startzeit.
     seen = {}
-    for item in by_zone[ZONE_TROISDORF]:
+    for item in by_zone[ZONE_KERN]:
         row = item["row"]
         if not is_confirmed_record(row):
             continue
@@ -346,21 +415,47 @@ async def collect_power_outages():
             "is_active": True,
             "info": " | ".join(info_parts) if info_parts else None,
             "source": "stoerungsauskunft",
-            "raw_data": {**row, "_zone": ZONE_TROISDORF},
+            "raw_data": {**row, "_zone": ZONE_KERN},
         }
     entries.extend(seen.values())
 
-    troisdorf_reports = [e for e in by_zone[ZONE_TROISDORF]
-                         if not is_confirmed_record(e["row"])]
-    for cl in cluster_by_radius(troisdorf_reports, CLUSTER_RADIUS_KM):
+    kern_reports = [e for e in by_zone[ZONE_KERN]
+                    if not is_confirmed_record(e["row"])]
+    for cl in cluster_by_radius(kern_reports, CLUSTER_RADIUS_KM):
         if len(cl["members"]) < MIN_CLUSTER_REPORTS:
             continue
+        orte = _cities_of(cl)
+        # Den tatsaechlichen Ort nennen. Vorher stand hier fest "Troisdorf" —
+        # ein Ausfall in Siegburg waere damit als Troisdorfer Lage gemeldet
+        # worden, und niemand haette gewusst, wohin.
+        ortsname = ", ".join(orte) if orte else "dem Kerngebiet"
         entries.append(_aggregate_entry(
-            cl, kind="reported", zone=ZONE_TROISDORF,
+            cl, kind="reported", zone=ZONE_KERN,
             weight=len(cl["members"]),
-            info=f"{len(cl['members'])} Bürgermeldungen aus Troisdorf, "
+            info=f"{len(cl['members'])} Bürgermeldungen aus {ortsname}, "
                  f"vom Netzbetreiber noch nicht bestätigt",
             source="stoerungsauskunft_buerger",
+        ))
+
+    # === Nachbarschaft: spuerbare Lagen ====================================
+    # Die direkt angrenzenden Kommunen. Zwischen 3 Meldungen im Kerngebiet und
+    # 100 im Kreis lag vorher nichts — Sankt Augustin liegt 5 km entfernt und
+    # haette dieselbe Luecke getroffen wie Siegburg.
+    for cl in cluster_by_radius(by_zone[ZONE_NACHBARSCHAFT],
+                                NACHBARSCHAFT_CLUSTER_RADIUS_KM):
+        weight = report_weight(cl["members"])
+        if weight < NACHBARSCHAFT_MIN_REPORTS:
+            continue
+        clear = weight >= NACHBARSCHAFT_CLEAR_REPORTS
+        orte = _cities_of(cl)
+        entries.append(_aggregate_entry(
+            cl, kind="nachbarschaft", zone=ZONE_NACHBARSCHAFT, weight=weight,
+            info=(f"Stromausfall in der Nachbarschaft "
+                  f"({', '.join(orte) if orte else 'Umkreis'}): "
+                  f"{weight} Meldungen"
+                  + (" — flächiger Ausfall" if clear else "")),
+            source="stoerungsauskunft_nachbarschaft",
+            extra={"clear": clear},
         ))
 
     # === Rhein-Sieg-Kreis: nur Grosslagen ==================================
@@ -421,11 +516,14 @@ async def collect_power_outages():
         await session.commit()
 
     counts = {k: sum(1 for e in entries if e["kind"] == k)
-              for k in ("confirmed", "reported", "grosslage", "extremlage")}
+              for k in ("confirmed", "reported", "nachbarschaft",
+                        "grosslage", "extremlage")}
     logger.info(
-        "Stromausfaelle — Troisdorf: %s bestaetigt, %s Melde-Cluster | "
+        "Stromausfaelle — Kerngebiet (Troisdorf/Siegburg): %s bestaetigt, "
+        "%s Melde-Cluster (ab %s) | Nachbarschaft: %s (ab %s) | "
         "Kreis: %s Grosslagen (ab %s) | ausserhalb: %s Extremlagen (ab %s)",
-        counts["confirmed"], counts["reported"],
+        counts["confirmed"], counts["reported"], MIN_CLUSTER_REPORTS,
+        counts["nachbarschaft"], NACHBARSCHAFT_MIN_REPORTS,
         counts["grosslage"], GROSSLAGE_MIN_REPORTS,
         counts["extremlage"], EXTREMLAGE_MIN_REPORTS,
     )

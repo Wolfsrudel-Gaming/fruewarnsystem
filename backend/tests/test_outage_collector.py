@@ -115,19 +115,87 @@ def test_cluster_radius_is_local():
 
 
 # --- Drei Relevanzzonen ----------------------------------------------------
-# Troisdorf: alles | Rhein-Sieg-Kreis: nur Grosslagen | ausserhalb: Extremlagen
+# Kerngebiet: alles | Nachbarschaft: spuerbare Lagen |
+# Rhein-Sieg-Kreis: nur Grosslagen | ausserhalb: Extremlagen
 
 def test_troisdorf_postal_codes_are_own_zone():
-    from app.collectors.power.outage_collector import ZONE_TROISDORF, zone_of
+    from app.collectors.power.outage_collector import ZONE_KERN, zone_of
     for plz in ("53840", "53842", "53844"):
-        assert zone_of(plz, 0.5) == ZONE_TROISDORF
+        assert zone_of(plz, 0.5) == ZONE_KERN
 
 
-def test_district_municipalities_are_middle_zone():
-    """Siegburg & Co. sind Kreis, nicht Troisdorf — dort zaehlen nur Grosslagen."""
+def test_siegburg_gehoert_ins_kerngebiet():
+    """Der am 20.12.2026 gemeldete Fehler.
+
+    Bei einem flaechigen Stromausfall in Siegburg sagte die App "nichts los".
+    Live nachgeprueft: 76 Buergermeldungen, fast alle aus Siegburg, rund 4 km
+    entfernt — aber in der Kreiszone eingeordnet, und deren Schwelle sind 100
+    Meldungen. 76 von 100, also offiziell Ruhe.
+
+    Die Einsatzwirklichkeit: Bei JEDER Lage in Siegburg rueckt Troisdorf
+    sofort mit aus. Siegburg ist damit Kerngebiet, keine Kreisgemeinde.
+
+    Dieser Test stand vorher mit umgekehrter Behauptung hier
+    ("Siegburg & Co. sind Kreis, nicht Troisdorf") — die falsche Annahme war
+    also nicht nur im Code, sondern auch festgeschrieben.
+    """
+    from app.collectors.power.outage_collector import ZONE_KERN, zone_of
+    assert zone_of("53721", 4.0) == ZONE_KERN
+
+
+def test_angrenzende_kommunen_sind_nachbarschaft():
+    """Zwischen 3 Meldungen (Kerngebiet) und 100 (Kreis) klaffte nichts.
+    Sankt Augustin liegt 5 km entfernt und haette denselben Fehler ausgeloest
+    wie Siegburg, nur naechste Woche."""
+    from app.collectors.power.outage_collector import (
+        ZONE_NACHBARSCHAFT, zone_of,
+    )
+    for plz in ("53757", "53859", "53797", "53773"):
+        assert zone_of(plz, 8) == ZONE_NACHBARSCHAFT, plz
+
+
+def test_entfernte_kreisgemeinden_bleiben_kreis():
+    """Windeck und Bad Honnef sind echte Kreisgemeinden — dort zaehlen
+    weiterhin nur Grosslagen."""
     from app.collectors.power.outage_collector import ZONE_RHEIN_SIEG, zone_of
-    for plz in ("53721", "53757", "53773", "53604", "51570", "53340"):
-        assert zone_of(plz, 15) == ZONE_RHEIN_SIEG, f"{plz} gehoert zum Kreis"
+    for plz in ("53604", "51570", "53340", "53359"):
+        assert zone_of(plz, 25) == ZONE_RHEIN_SIEG, plz
+
+
+def test_ortsmodell_stimmt_mit_geo_ueberein():
+    """ZWEI Ortsmodelle im selben System waren die eigentliche Ursache.
+
+    geo.py fuehrt Siegburg seit jeher in KERNGEBIET, dieser Collector hatte
+    seine eigene Zuordnung ueber Postleitzahlen — und die liefen auseinander.
+    Dieser Test haelt sie zusammen: Jeder Ort, den geo.py als Kerngebiet oder
+    Nachbarschaft kennt, muss hier in derselben Zone liegen.
+    """
+    from app.collectors.power.outage_collector import (
+        KERN_PLZ, NACHBARSCHAFT_PLZ, PLZ_ORTE, ZONE_KERN, ZONE_NACHBARSCHAFT,
+        zone_of,
+    )
+    from app.services.knowledge.geo import KERNGEBIET, NACHBARSCHAFT
+
+    for plz in KERN_PLZ:
+        ort = PLZ_ORTE[plz].lower()
+        assert any(k in ort or ort in k for k in KERNGEBIET), \
+            f"{ort} ({plz}) ist hier Kerngebiet, in geo.py aber nicht"
+        assert zone_of(plz, 99) == ZONE_KERN
+
+    for plz in NACHBARSCHAFT_PLZ:
+        ort = PLZ_ORTE[plz].lower()
+        assert any(n in ort or ort in n for n in NACHBARSCHAFT), \
+            f"{ort} ({plz}) ist hier Nachbarschaft, in geo.py aber nicht"
+        assert zone_of(plz, 99) == ZONE_NACHBARSCHAFT
+
+
+def test_keine_plz_liegt_in_zwei_zonen():
+    from app.collectors.power.outage_collector import (
+        KERN_PLZ, NACHBARSCHAFT_PLZ, RHEIN_SIEG_PLZ,
+    )
+    assert not (KERN_PLZ & NACHBARSCHAFT_PLZ)
+    assert not (KERN_PLZ & RHEIN_SIEG_PLZ)
+    assert not (NACHBARSCHAFT_PLZ & RHEIN_SIEG_PLZ)
 
 
 def test_cities_outside_district_are_outer_zone():
@@ -144,6 +212,9 @@ def test_missing_postal_code_falls_back_to_distance():
     )
     assert zone_of(None, TROISDORF_FALLBACK_RADIUS_KM - 1) == ZONE_TROISDORF
     assert zone_of(None, KREIS_FALLBACK_RADIUS_KM - 1) == ZONE_RHEIN_SIEG
+    # Siegburg liegt rund 4 km entfernt und faellt damit auch ohne PLZ ins
+    # Kerngebiet.
+    assert zone_of(None, 4.0) == ZONE_TROISDORF
     assert zone_of(None, KREIS_FALLBACK_RADIUS_KM + 1) == ZONE_OUTSIDE
     assert zone_of(None, None) == ZONE_OUTSIDE
 
@@ -153,9 +224,49 @@ def test_thresholds_rise_with_distance():
     from app.collectors.power.outage_collector import (
         EXTREMLAGE_MIN_REPORTS, GROSSLAGE_MIN_REPORTS, MIN_CLUSTER_REPORTS,
     )
-    assert MIN_CLUSTER_REPORTS < GROSSLAGE_MIN_REPORTS < EXTREMLAGE_MIN_REPORTS
+    from app.collectors.power.outage_collector import NACHBARSCHAFT_MIN_REPORTS
+    assert (MIN_CLUSTER_REPORTS < NACHBARSCHAFT_MIN_REPORTS
+            < GROSSLAGE_MIN_REPORTS < EXTREMLAGE_MIN_REPORTS)
     assert GROSSLAGE_MIN_REPORTS == 100
     assert EXTREMLAGE_MIN_REPORTS == 500
+
+
+def test_der_sprung_zwischen_den_zonen_bleibt_massvoll():
+    """Von 3 auf 100 war der Sprung, in den Siegburg gefallen ist. Keine Zone
+    darf mehr als das Zehnfache der naechstnaeheren verlangen."""
+    from app.collectors.power.outage_collector import (
+        EXTREMLAGE_MIN_REPORTS, GROSSLAGE_MIN_REPORTS, MIN_CLUSTER_REPORTS,
+        NACHBARSCHAFT_MIN_REPORTS,
+    )
+    stufen = [MIN_CLUSTER_REPORTS, NACHBARSCHAFT_MIN_REPORTS,
+              GROSSLAGE_MIN_REPORTS, EXTREMLAGE_MIN_REPORTS]
+    for a, b in zip(stufen, stufen[1:]):
+        assert b <= a * 10, f"Sprung von {a} auf {b} ist zu gross"
+
+
+# --- Ausmass eines unbestaetigten Ausfalls ---
+
+def test_flaechiger_ausfall_wiegt_schwerer_als_ein_strassenzug():
+    """Die alte Formel 0,4 + 0,1 * Anzahl war bei sechs Meldungen am Anschlag:
+    Ein Strassenzug und ein Ausfall ueber die halbe Stadt bekamen denselben
+    Wert. "Grossflaechig" liess sich damit gar nicht ausdruecken."""
+    from app.services.alert.alert_engine import unbestaetigter_ausfall_punkte
+    assert (unbestaetigter_ausfall_punkte(3)
+            < unbestaetigter_ausfall_punkte(15)
+            < unbestaetigter_ausfall_punkte(76))
+
+
+def test_unbestaetigt_bleibt_unter_bestaetigt():
+    """Egal wie viele Buergermeldungen: Ein vom Netzbetreiber bestaetigter
+    Ausfall (85 bis 95) wiegt mehr. Unbestaetigt bleibt unbestaetigt."""
+    from app.services.alert.alert_engine import unbestaetigter_ausfall_punkte
+    assert unbestaetigter_ausfall_punkte(10000) < 85
+
+
+def test_ausmass_bricht_bei_muell_nicht():
+    from app.services.alert.alert_engine import unbestaetigter_ausfall_punkte
+    for muell in (None, 0, -5, "viele", ""):
+        assert 0 <= unbestaetigter_ausfall_punkte(muell) <= 80
 
 
 def _entry(lat, lon, dist, confirmed=False):
