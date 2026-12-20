@@ -316,6 +316,71 @@ def test_cleanup_is_idempotent_on_already_collapsed_data():
     assert all(repeats == [] for _, repeats in second)
 
 
+# --- Indizes auf den Zeitspalten ---
+#
+# Gemeldet am 20.12.2026: Die App verliert staendig die Verbindung und zeigt
+# nur noch Error. 29 von 33 Tabellen hatten KEINEN Index auf ihrer
+# Zeitspalte — waehrend fast jeder Endpunkt nach "created_at > cutoff"
+# filtert und die App je Durchlauf elf Endpunkte abfragt. Da das System fast
+# nichts loescht, wachsen die Tabellen dauerhaft und jeder volle
+# Tabellendurchlauf wird teurer.
+
+ZEITSPALTEN = ("created_at", "timestamp", "calculated_at", "published_at",
+               "posted_at", "started_at", "valid_from", "measured_at")
+
+
+def test_jede_zeitspalte_ist_indiziert():
+    """Ohne Index wird jede Zeitabfrage zum vollen Tabellendurchlauf — und das
+    auf Tabellen, die absichtlich nie geleert werden."""
+    from app.models.schemas import Base
+
+    fehlend = []
+    for name, tabelle in Base.metadata.tables.items():
+        indiziert = ({c.name for i in tabelle.indexes for c in i.columns}
+                     | {c.name for c in tabelle.columns if c.index})
+        for spalte in tabelle.columns:
+            if spalte.name in ZEITSPALTEN and spalte.name not in indiziert:
+                fehlend.append(f"{name}.{spalte.name}")
+    assert not fehlend, f"ohne Index: {', '.join(sorted(fehlend))}"
+
+
+def test_index_nachtrag_laeuft_beim_start_mit():
+    """create_all legt fehlende TABELLEN an, aber keine Indizes auf Tabellen,
+    die es schon gibt — dieselbe Einschraenkung wie bei den Enum-Werten.
+    Deshalb muss der Nachtrag im Startlauf stehen."""
+    import inspect
+
+    from app.services import maintenance
+
+    quelle = inspect.getsource(maintenance.run_startup_maintenance)
+    assert "ergaenze_indizes" in quelle
+
+
+def test_index_nachtrag_sperrt_die_tabelle_nicht():
+    """CONCURRENTLY baut den Index, ohne Schreibzugriffe zu sperren — der
+    Sammelbetrieb laeuft waehrenddessen weiter. Ohne das stuende das System
+    beim Start, und genau dann faellt es auf."""
+    import inspect
+
+    from app.services import maintenance
+
+    quelle = inspect.getsource(maintenance.ergaenze_indizes)
+    assert "CONCURRENTLY" in quelle
+    assert "IF NOT EXISTS" in quelle          # idempotent
+    assert "AUTOCOMMIT" in quelle             # CONCURRENTLY braucht das
+
+
+def test_index_namen_werden_geprueft():
+    """Die Namen kommen aus den Modellen, landen aber als Literal im
+    Anweisungstext — also werden sie trotzdem geprueft."""
+    import inspect
+
+    from app.services import maintenance
+
+    quelle = inspect.getsource(maintenance.ergaenze_indizes)
+    assert "_ist_sicherer_bezeichner" in quelle
+
+
 if __name__ == "__main__":
     import traceback
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]

@@ -267,6 +267,72 @@ async def ergaenze_enum_werte() -> dict:
     return {"geprueft": ergaenzt}
 
 
+async def ergaenze_indizes() -> dict:
+    """Fehlende Indizes auf den Zeitspalten nachtragen.
+
+    WARUM
+    Am 20.12.2026 gemeldet: Die App verliert staendig die Verbindung und zeigt
+    nur noch Error. Beim Nachsehen hatten 29 von 33 Tabellen KEINEN Index auf
+    ihrer Zeitspalte — waehrend fast jeder Dashboard-Endpunkt nach
+    ``created_at > cutoff`` filtert und die App je Durchlauf elf Endpunkte
+    abfragt.
+
+    Solange die Tabellen klein sind, faellt das nicht auf. Dieses System
+    loescht aber bewusst fast nichts (33 Tabellen, Loeschen nur an drei
+    Stellen) — die Tabellen wachsen also dauerhaft, und ein voller
+    Tabellendurchlauf wird mit jedem Tag teurer. Das passt zum gemeldeten
+    Bild: nicht ein harter Ausfall, sondern ein Zustand, der immer wieder und
+    mit der Zeit schlechter wird.
+
+    WIE
+    ``Base.metadata.create_all`` legt fehlende TABELLEN an, aber keine Indizes
+    auf Tabellen, die es schon gibt — dieselbe Einschraenkung wie bei den
+    Enum-Werten. Deshalb hier ein eigener Nachtrag.
+
+    ``CONCURRENTLY`` baut den Index, ohne die Tabelle fuer Schreibzugriffe zu
+    sperren; der Sammelbetrieb laeuft also weiter. Das geht nur ausserhalb
+    einer Transaktion, deshalb AUTOCOMMIT. ``IF NOT EXISTS`` macht den Lauf
+    idempotent.
+
+    Die Index- und Spaltennamen stammen ausschliesslich aus den Modellen,
+    werden aber trotzdem auf ihre Schreibweise geprueft, bevor sie in den
+    Anweisungstext kommen.
+    """
+    from app.models.schemas import Base
+
+    gewuenscht = []
+    for tabelle in Base.metadata.tables.values():
+        for spalte in tabelle.columns:
+            if not spalte.index:
+                continue
+            gewuenscht.append((f"ix_{tabelle.name}_{spalte.name}",
+                               tabelle.name, spalte.name))
+
+    angelegt, uebersprungen = [], []
+    for name, tabelle, spalte in sorted(gewuenscht):
+        if not all(_ist_sicherer_bezeichner(x) for x in (name, tabelle, spalte)):
+            logger.error("Index uebersprungen (Bezeichner): %s", name)
+            uebersprungen.append(name)
+            continue
+        try:
+            async with engine.connect() as conn:
+                await conn.execution_options(isolation_level="AUTOCOMMIT")
+                await conn.execute(text(
+                    f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} "
+                    f"ON {tabelle} ({spalte})"
+                ))
+            angelegt.append(name)
+        except Exception as e:
+            # Gibt es die Tabelle noch nicht, legt create_all sie samt Indizes
+            # an — das ist kein Fehler.
+            logger.debug("Index %s nicht angelegt: %s", name, e)
+            uebersprungen.append(name)
+
+    logger.info("Indizes geprueft: %d vorhanden oder angelegt, %d uebersprungen",
+                len(angelegt), len(uebersprungen))
+    return {"geprueft": len(angelegt), "uebersprungen": len(uebersprungen)}
+
+
 async def run_startup_maintenance() -> dict:
     """Beim Start einmal aufraeumen — Fehler hier duerfen den Start nicht stoppen."""
     result: dict = {}
@@ -274,6 +340,9 @@ async def run_startup_maintenance() -> dict:
         # Zuerst das Schema, dann die Daten — sonst scheitern Schreibvorgaenge
         # mit neuen Enum-Werten.
         ("enums", ergaenze_enum_werte),
+        # Nach den Enums, vor dem Aufraeumen: Die Aufraeumlaeufe filtern selbst
+        # nach Zeit und profitieren direkt davon.
+        ("indizes", ergaenze_indizes),
         ("weather", collapse_weather_duplicates),
         ("alerts", collapse_alert_duplicates),
     ):

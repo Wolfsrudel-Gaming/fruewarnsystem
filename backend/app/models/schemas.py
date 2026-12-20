@@ -36,11 +36,11 @@ class WaterLevel(Base):
     level_cm = Column(Float)
     flow_m3s = Column(Float, nullable=True)
     trend = Column(String(20))  # rising, falling, stable
-    timestamp = Column(DateTime, nullable=False)
+    timestamp = Column(DateTime, nullable=False, index=True)
     source = Column(String(100))
     raw_data = Column(JSONB, nullable=True)
     classification = Column(JSONB, nullable=True)  # von classify_water_level (Duerre/Hochwasser)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
     __table_args__ = (
         Index("ix_water_levels_station_time", "station_id", "timestamp"),
@@ -56,11 +56,11 @@ class WeatherData(Base):
     title = Column(String(500))
     description = Column(Text)
     parameters = Column(JSONB, nullable=True)
-    valid_from = Column(DateTime)
+    valid_from = Column(DateTime, index=True)
     valid_to = Column(DateTime)
     source = Column(String(100))
     raw_data = Column(JSONB, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
     __table_args__ = (
         Index("ix_weather_data_type_time", "data_type", "created_at"),
@@ -79,9 +79,9 @@ class FireRisk(Base):
     rain_last_24h = Column(Float, nullable=True)
     satellite_hotspots = Column(JSONB, nullable=True)
     source = Column(String(100))
-    timestamp = Column(DateTime, nullable=False)
+    timestamp = Column(DateTime, nullable=False, index=True)
     raw_data = Column(JSONB, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
 
 class AirQuality(Base):
@@ -94,10 +94,10 @@ class AirQuality(Base):
     ozone = Column(Float, nullable=True)
     no2 = Column(Float, nullable=True)
     aqi = Column(Integer, nullable=True)
-    timestamp = Column(DateTime, nullable=False)
+    timestamp = Column(DateTime, nullable=False, index=True)
     source = Column(String(100))
     raw_data = Column(JSONB, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
 
 class NewsItem(Base):
@@ -111,9 +111,9 @@ class NewsItem(Base):
     relevance_score = Column(Float, default=0.0)
     is_relevant = Column(Boolean, default=False)
     ai_analysis = Column(JSONB, nullable=True)
-    published_at = Column(DateTime)
+    published_at = Column(DateTime, index=True)
     content_hash = Column(String(64), unique=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
     __table_args__ = (
         Index("ix_news_relevance", "is_relevant", "created_at"),
@@ -137,7 +137,7 @@ class OfficialWarning(Base):
     expires = Column(DateTime, nullable=True)
     is_active = Column(Boolean, default=True)
     raw_data = Column(JSONB, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
 
 class TrafficEvent(Base):
@@ -153,10 +153,10 @@ class TrafficEvent(Base):
     severity = Column(Integer, default=0)
     is_active = Column(Boolean, default=True)
     source = Column(String(100))
-    started_at = Column(DateTime)
+    started_at = Column(DateTime, index=True)
     ended_at = Column(DateTime, nullable=True)
     raw_data = Column(JSONB, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
 
 class EventCalendar(Base):
@@ -174,7 +174,7 @@ class EventCalendar(Base):
     source = Column(String(200))
     is_manual = Column(Boolean, default=False)
     raw_data = Column(JSONB, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
 
 class Alert(Base):
@@ -193,7 +193,7 @@ class Alert(Base):
     notifications_sent = Column(JSONB, default=list)
     triggered_at = Column(DateTime, default=func.now())
     resolved_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
     __table_args__ = (
         Index("ix_alerts_active", "is_active", "category"),
@@ -207,7 +207,7 @@ class RiskScore(Base):
     category = Column(Enum(AlertCategory), nullable=False)
     score = Column(Float, nullable=False)
     components = Column(JSONB)
-    calculated_at = Column(DateTime, default=func.now())
+    calculated_at = Column(DateTime, default=func.now(), index=True)
 
     __table_args__ = (
         Index("ix_risk_scores_category_time", "category", "calculated_at"),
@@ -223,7 +223,7 @@ class AlertThreshold(Base):
     score_contribution = Column(Float, default=10.0)
     notification_channels = Column(JSONB, default=list)
     is_enabled = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
     updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
 
 
@@ -234,10 +234,10 @@ class SoilMoisture(Base):
     region = Column(String(200))
     moisture_percent = Column(Float)
     drought_index = Column(Float, nullable=True)
-    timestamp = Column(DateTime, nullable=False)
+    timestamp = Column(DateTime, nullable=False, index=True)
     source = Column(String(100))
     raw_data = Column(JSONB, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
 
 class LightningData(Base):
@@ -247,9 +247,9 @@ class LightningData(Base):
     lon = Column(Float, nullable=False)
     amplitude = Column(Float, nullable=True)
     distance_km = Column(Float, nullable=True)
-    timestamp = Column(DateTime, nullable=False)
+    timestamp = Column(DateTime, nullable=False, index=True)
     source = Column(String(100))
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
     __table_args__ = (
         Index("ix_lightning_time", "timestamp"),
@@ -263,7 +263,7 @@ class SystemLog(Base):
     level = Column(String(20), nullable=False)
     message = Column(Text)
     details = Column(JSONB, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
 
 class UpdateLog(Base):
@@ -274,7 +274,7 @@ class UpdateLog(Base):
     commit_hash = Column(String(40))
     status = Column(String(20))
     details = Column(Text, nullable=True)
-    started_at = Column(DateTime, default=func.now())
+    started_at = Column(DateTime, default=func.now(), index=True)
     completed_at = Column(DateTime, nullable=True)
 
 
@@ -292,7 +292,7 @@ class EarthquakeEvent(Base):
     felt_reports = Column(Integer, nullable=True)
     source = Column(String(100))
     raw_data = Column(JSONB, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
     __table_args__ = (
         Index("ix_earthquake_time", "event_time"),
@@ -308,10 +308,10 @@ class RadiationReading(Base):
     lon = Column(Float, nullable=True)
     gamma_dose_rate = Column(Float)  # nSv/h
     is_elevated = Column(Boolean, default=False)
-    timestamp = Column(DateTime, nullable=False)
+    timestamp = Column(DateTime, nullable=False, index=True)
     source = Column(String(100))
     raw_data = Column(JSONB, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
 
 class ICUCapacity(Base):
@@ -325,10 +325,10 @@ class ICUCapacity(Base):
     ventilator_occupied = Column(Integer, nullable=True)
     ventilator_free = Column(Integer, nullable=True)
     occupancy_rate = Column(Float)
-    timestamp = Column(DateTime, nullable=False)
+    timestamp = Column(DateTime, nullable=False, index=True)
     source = Column(String(100))
     raw_data = Column(JSONB, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
 
 class GridStatus(Base):
@@ -342,10 +342,10 @@ class GridStatus(Base):
     price_eur_mwh = Column(Float, nullable=True)
     is_stressed = Column(Boolean, default=False)
     stress_indicator = Column(String(200), nullable=True)
-    timestamp = Column(DateTime, nullable=False)
+    timestamp = Column(DateTime, nullable=False, index=True)
     source = Column(String(100))
     raw_data = Column(JSONB, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
 
 class RiverShippingWarning(Base):
@@ -358,11 +358,11 @@ class RiverShippingWarning(Base):
     title = Column(String(500))
     description = Column(Text, nullable=True)
     is_active = Column(Boolean, default=True)
-    valid_from = Column(DateTime, nullable=True)
+    valid_from = Column(DateTime, nullable=True, index=True)
     valid_to = Column(DateTime, nullable=True)
     source = Column(String(100))
     raw_data = Column(JSONB, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
 
 class FuelStation(Base):
@@ -376,10 +376,10 @@ class FuelStation(Base):
     e5 = Column(Float, nullable=True)
     e10 = Column(Float, nullable=True)
     is_open = Column(Boolean, default=True)
-    timestamp = Column(DateTime, nullable=False)
+    timestamp = Column(DateTime, nullable=False, index=True)
     source = Column(String(100))
     raw_data = Column(JSONB, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
 
 class TransitDisruption(Base):
@@ -392,11 +392,11 @@ class TransitDisruption(Base):
     title = Column(String(500))
     description = Column(Text, nullable=True)
     is_active = Column(Boolean, default=True)
-    valid_from = Column(DateTime, nullable=True)
+    valid_from = Column(DateTime, nullable=True, index=True)
     valid_to = Column(DateTime, nullable=True)
     source = Column(String(100))
     raw_data = Column(JSONB, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
 
 class DroughtData(Base):
@@ -407,10 +407,10 @@ class DroughtData(Base):
     drought_class = Column(String(50), nullable=True)
     topsoil_moisture = Column(Float, nullable=True)
     deep_soil_moisture = Column(Float, nullable=True)
-    timestamp = Column(DateTime, nullable=False)
+    timestamp = Column(DateTime, nullable=False, index=True)
     source = Column(String(100))
     raw_data = Column(JSONB, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
 
 class FloodWarningLevel(Base):
@@ -423,10 +423,10 @@ class FloodWarningLevel(Base):
     level_cm = Column(Float, nullable=True)
     trend = Column(String(20), nullable=True)
     state = Column(String(50))
-    timestamp = Column(DateTime, nullable=False)
+    timestamp = Column(DateTime, nullable=False, index=True)
     source = Column(String(100))
     raw_data = Column(JSONB, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
 
 class GDACAlert(Base):
@@ -444,7 +444,7 @@ class GDACAlert(Base):
     event_time = Column(DateTime, nullable=True)
     source = Column(String(100))
     raw_data = Column(JSONB, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
 
 class FeedbackOutcome(str, enum.Enum):
@@ -474,7 +474,7 @@ class AlertFeedback(Base):
     notes = Column(Text, nullable=True)
     reported_by = Column(String(200), nullable=True)
     score_snapshot = Column(JSONB, nullable=True)   # Score-Zusammensetzung fuer Nachanalyse
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
     __table_args__ = (
         Index("ix_feedback_cat_outcome", "category", "outcome"),
@@ -498,7 +498,7 @@ class Deployment(Base):
     was_predicted = Column(Boolean, default=False)    # Gab es einen passenden Alarm?
     matched_alert_id = Column(Integer, nullable=True)
     reported_by = Column(String(200), nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
     __table_args__ = (
         Index("ix_deployments_cat_time", "category", "occurred_at"),
@@ -551,7 +551,7 @@ class PowerOutage(Base):
     distance_km = Column(Float, nullable=True, index=True)
     radius_m = Column(Float, nullable=True)
     report_count = Column(Integer, default=1)         # gebuendelte Meldungen
-    started_at = Column(DateTime, nullable=True)
+    started_at = Column(DateTime, nullable=True, index=True)
     expected_end = Column(DateTime, nullable=True)
     last_update = Column(DateTime, nullable=True)
     is_fixed = Column(Boolean, default=False)
@@ -559,7 +559,7 @@ class PowerOutage(Base):
     info = Column(Text, nullable=True)
     source = Column(String(100), default="stoerungsauskunft")
     raw_data = Column(JSONB, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
 
     __table_args__ = (
         Index("ix_outage_active_dist", "is_active", "distance_km"),
@@ -664,7 +664,7 @@ class KnowledgeEntry(Base):
     # Verhindert Dubletten beim wiederholten Einspielen.
     seed_key = Column(String(120), nullable=True, unique=True)
     created_by = Column(String(100), nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now(), index=True)
     updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
 
     __table_args__ = (
@@ -736,8 +736,8 @@ class SocialPost(Base):
     relevance = Column(Float, default=0.0)
     # Deutet der Beitrag auf ein Ereignis hin — oder ist es Alltagsgeplauder?
     is_incident = Column(Boolean, default=False)
-    posted_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=func.now())
+    posted_at = Column(DateTime, nullable=True, index=True)
+    created_at = Column(DateTime, default=func.now(), index=True)
 
     __table_args__ = (
         Index("ix_social_incident_time", "is_incident", "posted_at"),
