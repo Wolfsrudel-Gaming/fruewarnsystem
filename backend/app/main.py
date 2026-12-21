@@ -10,7 +10,6 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.config import settings
 from app.models.database import init_db
@@ -42,7 +41,6 @@ from app.collectors.transit.vrs_collector import collect_transit_disruptions
 from app.collectors.fuel.tankerkoenig_collector import collect_fuel_prices
 from app.services.alert.alert_engine import calculate_risk_scores, check_thresholds_and_alert, seed_default_thresholds
 from app.services.notification.notifier import send_daily_report
-from app.services.auto_updater import updater
 
 logging.basicConfig(
     level=logging.INFO,
@@ -62,24 +60,6 @@ async def run_collector(name: str, func):
         await ws_manager.broadcast({"type": "score_update", "source": name, "scores": _serialize_scores(scores)})
     except Exception as e:
         logger.error(f"Collector {name} failed: {e}", exc_info=True)
-
-
-async def check_auto_update():
-    try:
-        update = await updater.check_for_updates()
-        if update:
-            logger.info(f"Update available: {update['current']} -> {update['available']}")
-            logger.info(f"Changes:\n{update['changes']}")
-            success = await updater.apply_update(update["full_hash"])
-            if success:
-                await ws_manager.broadcast({
-                    "type": "system",
-                    "event": "update_applied",
-                    "from": update["current"],
-                    "to": update["available"],
-                })
-    except Exception as e:
-        logger.error(f"Auto-update check failed: {e}")
 
 
 async def send_daily():
@@ -259,13 +239,6 @@ async def lifespan(app: FastAPI):
     scheduler.add_job(run_collector, "interval", seconds=settings.interval_feuerwehr_bonn,
                       args=["feuerwehr_bonn", collect_feuerwehr_bonn], id="feuerwehr_bonn", replace_existing=True)
 
-    if settings.auto_update_enabled:
-        scheduler.add_job(
-            check_auto_update, "interval",
-            minutes=settings.auto_update_check_interval_minutes,
-            id="auto_update", replace_existing=True,
-        )
-
     scheduler.add_job(send_daily, "cron", hour=6, minute=0, id="daily_report", replace_existing=True)
     scheduler.add_job(recompute_learning, "cron", hour=3, minute=30,
                       id="calibration", replace_existing=True)
@@ -317,7 +290,9 @@ app.add_middleware(
 app.add_middleware(ETagMiddleware)
 app.add_middleware(GZipMiddleware, minimum_size=500, compresslevel=6)
 
-Instrumentator().instrument(app).expose(app)
+# /metrics entfernt: Abnehmer war allein der Prometheus-Dienst fuer das leere
+# fws-grafana, und beide sind weg. Das genutzte Grafana liest direkt aus der
+# Datenbank. Ein Metrik-Endpunkt ohne Abnehmer ist nur Angriffsflaeche.
 
 app.include_router(auth.router)
 app.include_router(dashboard.router)

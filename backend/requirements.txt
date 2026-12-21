@@ -45,8 +45,6 @@ Pillow==11.1.0
 ollama==0.4.5
 
 # Monitoring
-prometheus-client==0.21.1
-prometheus-fastapi-instrumentator==7.0.2
 
 # MQTT / Home Assistant
 paho-mqtt==2.1.0

@@ -1,0 +1,14 @@
+# NUR FUER DIE ENTWICKLUNG — niemals auf dem Server verwenden.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+#
+# Legt den Backend-Code beschreibbar in den Container, damit Aenderungen ohne
+# Neubau wirken. In Produktion ist genau das die Luecke, die das Audit vom
+# 21.12.2026 als B3 beschreibt: Eine Schwachstelle im Backend koennte dann
+# ihren eigenen Code und die Compose-Datei veraendern.
+services:
+  backend:
+    read_only: false
+    volumes:
+      - ./backend:/app/backend
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]

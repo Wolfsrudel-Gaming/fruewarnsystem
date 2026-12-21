@@ -5,8 +5,7 @@ from sqlalchemy import select, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.database import get_db
-from app.models.schemas import UpdateLog, SystemLog
-from app.services.auto_updater import updater
+from app.models.schemas import SystemLog
 from app.config import settings
 
 router = APIRouter(prefix="/api/system", tags=["system"])
@@ -31,7 +30,6 @@ async def system_status():
     return {
         "app_name": settings.app_name,
         "version": settings.app_version,
-        "update_status": await updater.get_update_status(),
         "uptime": datetime.utcnow().isoformat(),
         "config": {
             "center": {"lat": settings.center_lat, "lon": settings.center_lon},
@@ -67,55 +65,19 @@ async def health_check():
     return {"status": "healthy" if all_ok else "degraded", "checks": checks}
 
 
-@router.get("/updates/check")
-async def check_updates():
-    update = await updater.check_for_updates()
-    if update:
-        return {"update_available": True, **update}
-    return {"update_available": False, "status": "up to date"}
-
-
-@router.post("/updates/apply")
-async def apply_update():
-    update = await updater.check_for_updates()
-    if not update:
-        return {"status": "no update available"}
-
-    success = await updater.apply_update(update["full_hash"])
-    return {
-        "status": "success" if success else "failed",
-        "from": update["current"],
-        "to": update["available"],
-    }
-
-
-@router.get("/updates/history")
-async def update_history(db: AsyncSession = Depends(get_db)):
-    stmt = select(UpdateLog).order_by(desc(UpdateLog.started_at)).limit(20)
-    result = await db.execute(stmt)
-    logs = result.scalars().all()
-
-    return {
-        "updates": [
-            {
-                "id": l.id,
-                "from": l.version_from,
-                "to": l.version_to,
-                "commit": l.commit_hash,
-                "status": l.status,
-                "details": l.details,
-                "started_at": l.started_at.isoformat() if l.started_at else None,
-                "completed_at": l.completed_at.isoformat() if l.completed_at else None,
-            }
-            for l in logs
-        ]
-    }
-
-
-@router.post("/updates/toggle")
-async def toggle_auto_update(enabled: bool = True):
-    settings.auto_update_enabled = enabled
-    return {"auto_update_enabled": settings.auto_update_enabled}
+# /updates/check, /updates/apply, /updates/history und /updates/toggle sind am
+# 21.12.2026 entfernt worden.
+#
+# apply und toggle liessen sich OHNE ANMELDUNG aus dem Internet aufrufen — am
+# 21.12. getestet: apply antwortete mit 200. Wer die Adresse kannte, konnte
+# ein Update ausloesen oder das automatische Update an- und abschalten, und
+# das Backend fuehrte dafuer git und einen Neustart per subprocess aus.
+#
+# Gebraucht wurde das nie: Deployt wird ausschliesslich ueber den Container
+# fws-autoupdate, und FWS_AUTO_UPDATE_ENABLED stand auf dem Server ohnehin auf
+# false. Im Code war es aber standardmaessig AN — jede Neuinstallation haette
+# sich selbst aktualisiert. Ein Backend, das seinen eigenen Code austauschen
+# kann, ist eine Hintertuer, auch wenn sie gerade abgeschlossen ist.
 
 
 @router.get("/logs")

@@ -83,12 +83,6 @@ class Settings(BaseSettings):
     # Pegel
     pegel_stations: str = "KOELN,BONN,TROISDORF,SIEGBURG"
 
-    # Auto-Update
-    auto_update_enabled: bool = True
-    auto_update_check_interval_minutes: int = 30
-    auto_update_branch: str = "main"
-    auto_update_repo_url: str = ""
-    auto_update_restart_delay_seconds: int = 10
 
     # Tankerkönig
     tankerkoenig_api_key: Optional[str] = None

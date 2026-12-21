@@ -60,17 +60,12 @@ wait_for_backend() {
     return 1
 }
 
-# Lokale Commits nach GitHub pushen (Deploy-Key noetig)
-push_local_commits() {
-    local ahead
-    ahead=$(git rev-list --count "origin/$UPDATE_BRANCH..HEAD" 2>/dev/null || echo 0)
-    if [ "$ahead" -gt 0 ]; then
-        if git push --quiet origin "HEAD:$UPDATE_BRANCH" 2>/dev/null; then
-            log "$ahead lokale Commits nach GitHub gepusht"
-            notify "FWS: Server-Commits gepusht" "$ahead lokale Commits nach GitHub uebertragen" "default"
-        fi
-    fi
-}
+# Frueher stand hier push_local_commits(): Der Server schob eigene Commits mit
+# dem Deploy-Schluessel nach GitHub zurueck. Das setzt einen SCHREIBENDEN
+# Schluessel voraus — und macht aus einer Luecke auf dem Server eine Luecke im
+# Repo: Wer den Server uebernimmt, pusht auf den Branch, den alle anderen
+# Installationen ziehen. Ein Server zieht, er schreibt nicht zurueck.
+# Der Deploy-Schluessel auf GitHub soll deshalb NUR LESEN duerfen.
 
 apply_services() {
     local diff_files="$1"
@@ -85,30 +80,28 @@ apply_services() {
         dc up -d --no-deps --force-recreate frontend 2>&1 || true
     fi
 
-    # Backend: Code via Volume -> restart reicht; bei Image-Aenderung recreate
-    if echo "$diff_files" | grep -qE '^backend/Dockerfile|^backend/requirements'; then
-        log "Backend Image geaendert, recreate..."
+    # Backend: Der Code steckt im Image (kein Quellcode-Mount mehr, Audit B3).
+    # Ein blosses "restart" wuerde den alten Container mit dem ALTEN Code neu
+    # starten — das frisch gebaute Image bliebe ungenutzt. Deshalb ersetzen.
+    if echo "$diff_files" | grep -qE '^backend/|^docker-compose\.yml'; then
+        log "Backend geaendert, Container wird ersetzt..."
         dc up -d --no-deps --force-recreate backend 2>&1 || true
-    elif echo "$diff_files" | grep -qE '^backend/|^docker-compose\.yml'; then
-        log "Backend Code geaendert, restart..."
-        dc restart backend 2>&1 || true
     fi
 
-    if echo "$diff_files" | grep -q '^docker/nginx/'; then
-        log "Nginx neu starten..."
-        dc restart nginx 2>&1 || true
-    fi
-    if echo "$diff_files" | grep -q '^docker/prometheus/'; then
-        dc restart prometheus 2>&1 || true
+    if echo "$diff_files" | grep -qE '^docker/nginx/|^docker-compose\.yml'; then
+        log "Nginx ersetzen..."
+        dc up -d --no-deps --force-recreate nginx 2>&1 || true
     fi
     if echo "$diff_files" | grep -q '^docker/mosquitto/'; then
         dc restart mqtt 2>&1 || true
     fi
 
-    # Compose-Datei selbst: nur geaenderte Kern-Services anwenden
+    # Compose-Datei selbst: Die drei Kerndienste sind oben schon ersetzt.
+    # Frueher stand hier "up -d --no-recreate" — damit wurde eine Aenderung an
+    # docker-compose.yml NIE wirksam, solange der Container lief.
     if echo "$diff_files" | grep -q '^docker-compose\.yml'; then
-        log "docker-compose.yml geaendert, stack sync..."
-        dc up -d --no-recreate backend frontend nginx 2>&1 || true
+        log "docker-compose.yml geaendert, uebrige Dienste abgleichen..."
+        dc up -d --no-deps mqtt uptime-kuma 2>&1 || true
     fi
 }
 
@@ -126,7 +119,6 @@ check_and_update() {
     remote_hash=$(git rev-parse "origin/$UPDATE_BRANCH" 2>/dev/null || echo "unknown")
 
     if git merge-base --is-ancestor "$remote_hash" "$current_hash" 2>/dev/null; then
-        push_local_commits
         return 0
     fi
 
@@ -182,7 +174,6 @@ check_and_update() {
         dc --profile with-autoupdate up -d --no-deps --force-recreate autoupdate 2>&1 || true
     fi
 
-    push_local_commits
 }
 
 log "=== DRK Fruehwarnsystem Auto-Updater ==="

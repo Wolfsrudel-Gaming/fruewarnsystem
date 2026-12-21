@@ -1,0 +1,7 @@
+# Nichts ins Image, was nicht hineingehoert — vor allem keine Zugangsdaten.
+.env
+.env.*
+**/__pycache__
+**/*.pyc
+tests/
+.pytest_cache/

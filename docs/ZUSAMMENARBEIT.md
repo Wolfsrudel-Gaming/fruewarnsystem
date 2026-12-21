@@ -25,14 +25,20 @@ Regeln:
 - Arbeitsbranch: **`claude/drk-troisdorf-early-warning-h4bdz3`** — alle committen direkt hierauf.
 - Produktion: `https://riegel-troisdorf.de/fruelage` (Server-Checkout: `/opt/fruewarnsystem`).
 - **Auto-Deploy**: Ein dedizierter Updater-Container prüft **alle 60 Sekunden** auf neue
-  Commits auf dem Branch. Bei Änderungen: Pull → gezielter Rebuild/Neustart nur der
-  betroffenen Services → Health-Check → ntfy-Benachrichtigung.
-  - Änderungen in `backend/` → Backend wird neu gebaut und neu gestartet.
-  - Änderungen in `frontend/` → Frontend wird neu gebaut und neu gestartet.
+  Commits auf dem Branch. Bei Änderungen: Pull → Rebuild → Ersetzen nur der
+  betroffenen Services → Health-Check (→ ntfy, falls eingerichtet; standardmäßig aus).
+  - Änderungen in `backend/` → Image wird neu gebaut, Container **ersetzt**. Der Code
+    steckt im Image; ein bloßer Neustart würde den alten Code weiterlaufen lassen.
+  - Änderungen in `frontend/` → Frontend wird neu gebaut und ersetzt.
   - Änderungen in `mobile/` oder `docs/` → **kein** Neustart (kein Server-Deployment nötig).
-- **Rücksynchronisation**: Commits, die direkt auf dem Server entstehen, werden vom
-  Updater automatisch nach GitHub gepusht. Vor dem Push von außen daher immer erst
-  `git pull` — der Branch kann sich durch Server-Commits bewegt haben.
+- **Keine Rücksynchronisation mehr.** Früher schob der Updater Commits vom Server
+  nach GitHub zurück. Das setzt einen schreibenden Deploy-Schlüssel voraus und macht
+  aus einer Lücke auf dem Server eine Lücke im Repo. Der Server zieht nur noch.
+  **Alles, was auf dem Server geändert wird, muss ins Repo** — bei einem
+  fehlgeschlagenen Pull setzt `update.sh` per `git reset --hard` zurück, lokale
+  Änderungen gehen dabei verloren.
+- **Wer auf diesen Branch pushen kann, kann Code auf dem Server ausführen.** Deshalb:
+  Branch-Schutz und 2FA im GitHub-Konto, Deploy-Schlüssel nur lesend.
 
 ## Commit-Regeln
 
@@ -48,8 +54,13 @@ Regeln:
 - `.env` auf dem Server (nicht im Repo), relevante Werte:
   - `FWS_PUBLIC_URL=https://riegel-troisdorf.de/fruelage` — öffentliche Basis-URL,
     wird u. a. für den App-Sync-Link verwendet.
-  - `FWS_AUTO_UPDATE_ENABLED=false` — der interne Backend-Updater ist deaktiviert,
-    der dedizierte Updater-Container ist die einzige Deployment-Instanz.
+  - Der frühere interne Backend-Updater ist entfernt (Audit 21.12.2026, B2); der
+    Container `fws-autoupdate` ist die einzige Deployment-Instanz. Ein noch
+    vorhandenes `FWS_AUTO_UPDATE_ENABLED` in der `.env` ist wirkungslos und wird
+    beim Start als unbekannt gemeldet.
+- Sicherheitsgrundsätze der Container stehen oben in `docker-compose.yml`. Für die
+  Entwicklung mit Live-Code: `docker compose -f docker-compose.yml -f docker-compose.dev.yml up`
+  — **nie auf dem Server**.
 - Alle Ports sind localhost-only gebunden; öffentlich erreichbar ist nur der
   Host-Nginx unter `/fruelage` (Frontend, `/fruelage/api` Backend, `/fruelage/ws` WebSocket).
 
