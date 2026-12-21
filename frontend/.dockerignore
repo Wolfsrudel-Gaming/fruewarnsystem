@@ -1,0 +1,7 @@
+# Abhaengigkeiten installiert das Image selbst (deps-Stufe); lokale Kopien
+# (andere libc, andere Versionen) duerfen sie nicht ueberschreiben.
+node_modules
+.next
+.env
+.env.*
+e2e

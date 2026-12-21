@@ -9,7 +9,8 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 ARG NEXT_BASE_PATH=/fruelage
 ARG NEXT_PUBLIC_API_URL=/fruelage
-ARG NEXT_PUBLIC_WS_URL=wss://riegel-troisdorf.de/fruelage/ws
+# Leer = aus der Seitenadresse ableiten (src/lib/api.ts, getWsUrl).
+ARG NEXT_PUBLIC_WS_URL=
 ARG INTERNAL_API_URL=http://backend:8000
 ENV NEXT_BASE_PATH=$NEXT_BASE_PATH
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL

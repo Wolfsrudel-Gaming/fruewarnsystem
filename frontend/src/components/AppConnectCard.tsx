@@ -11,7 +11,8 @@ interface ConnectInfo {
   hint: string;
 }
 
-export default function AppConnectCard() {
+/** `onKoppeln`: nur für Admins — öffnet die Zugangsverwaltung. */
+export default function AppConnectCard({ onKoppeln }: { onKoppeln?: () => void }) {
   const [info, setInfo] = useState<ConnectInfo | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -50,8 +51,9 @@ export default function AppConnectCard() {
       <div style={{ flex: 1, minWidth: 220 }}>
         <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 2 }}>Mobile App verbinden</div>
         <div style={{ fontSize: 11.5, color: '#888', lineHeight: 1.5 }}>
-          Diesen Link in der App unter <strong style={{ color: '#aaa' }}>Einstellungen → Server-Verbindung</strong> eintragen
-          und speichern — Lagebild, Alarme und Live-Updates werden dann synchronisiert.
+          In der App unter <strong style={{ color: '#aaa' }}>Einstellungen → Zugang → Gerät koppeln</strong> den
+          Kopplungscode eingeben — den erzeugt ein Admin unter <strong style={{ color: '#aaa' }}>Zugänge</strong>.
+          Jedes Gerät bekommt so einen eigenen Zugang, der sich einzeln sperren lässt.
         </div>
       </div>
       <div
@@ -75,6 +77,18 @@ export default function AppConnectCard() {
           {copied ? '✓ Kopiert' : 'Kopieren'}
         </button>
       </div>
+      {onKoppeln && (
+        <button
+          type="button"
+          onClick={onKoppeln}
+          style={{
+            background: '#e81e1e', color: '#fff', border: 'none', borderRadius: 10,
+            padding: '10px 16px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap',
+          }}
+        >
+          Kopplungscode erzeugen
+        </button>
+      )}
     </div>
   );
 }

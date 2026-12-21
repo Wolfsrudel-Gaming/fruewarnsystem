@@ -94,6 +94,33 @@ Server-Adresse gleich mit.
 - Ende-zu-Ende-Test gegen einen echten Server:
   `FWS_E2E_SERVER=http://127.0.0.1:8010 FWS_E2E_CODE=ABCD-EFGH flutter test test/e2e_server_test.dart`
 
+## Im Dashboard
+
+Rechts oben steht **Anmelden**. Im Modus `pflicht` erscheint die Anmeldung statt
+des Dashboards. Es gibt zwei Wege:
+
+- **Admin:** Benutzername und Passwort. Die Sitzung liegt im `sessionStorage`, gilt
+  höchstens 8 Stunden und endet mit dem Schließen des Browsers.
+- **Display koppeln:** für den Bildschirm an der Wand. Der Einmal-Code wird gegen
+  ein Geräte-Token getauscht, das im `localStorage` liegt. Das Display bleibt
+  angemeldet, bis ein Admin es sperrt.
+
+Als Admin öffnet **🔑 Zugänge** die Verwaltung:
+- Kopplungscode für Handy oder Display mit gewählter Rolle erzeugen, mit Ablaufanzeige.
+- Geräteliste mit „zuletzt aktiv“ und **Sperren**. Das gesperrte Gerät fällt sofort
+  auf die Anmeldung zurück, seine Live-Verbindung wird getrennt.
+- Protokoll der schreibenden Zugriffe.
+
+Die Kommandozeile (`app.werkzeuge.kopplung`) braucht man damit nur noch für das
+erste Admin-Gerät, wenn noch kein Passwort gesetzt ist.
+
+Die Live-Adresse leitet die Seite aus ihrer eigenen Adresse ab (`https` → `wss`,
+gleicher Host). Vorher stand `wss://riegel-troisdorf.de/fruelage/ws` fest im
+Image, und jede andere Instanz hätte ihre Tokens an den Produktivserver geschickt.
+
+Browser-Test: `frontend/e2e/anmeldung.e2e.js` (Anleitung im Kopf der Datei, **nie
+gegen den Produktivserver**).
+
 ## Live-Verbindung (WebSocket `/ws`)
 
 Das Token steht **nicht** in der URL, weil URLs in Proxy- und Server-Logs landen.

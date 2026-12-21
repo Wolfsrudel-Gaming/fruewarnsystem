@@ -1,13 +1,30 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { ROLLEN_NAME } from '@/lib/zugang';
 
 interface HeaderProps {
   isConnected: boolean;
   lastUpdated: string | null;
+  /** Angemeldete Rolle, `null` = nicht angemeldet. */
+  rolle?: string | null;
+  /** Angemeldet als Display (Geräte-Token) statt mit Admin-Sitzung. */
+  display?: boolean;
+  /** Zugangsmodus des Servers. */
+  modus?: string;
+  onAnmelden?: () => void;
+  onAbmelden?: () => void;
+  onZugaenge?: () => void;
 }
 
-export default function Header({ isConnected, lastUpdated }: HeaderProps) {
+const knopf: React.CSSProperties = {
+  padding: '6px 12px', borderRadius: 8, border: '1px solid #2a2a2a', background: '#151515',
+  color: '#bbb', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+};
+
+export default function Header({
+  isConnected, lastUpdated, rolle, display, modus, onAnmelden, onAbmelden, onZugaenge,
+}: HeaderProps) {
   const [clock, setClock] = useState('–:–:–');
 
   useEffect(() => {
@@ -19,7 +36,7 @@ export default function Header({ isConnected, lastUpdated }: HeaderProps) {
   }, []);
 
   return (
-    <div className="slide-in flex items-center justify-between mb-8">
+    <div className="slide-in flex items-center justify-between mb-8" style={{ flexWrap: 'wrap', gap: 12 }}>
       <div className="flex items-center gap-4">
         <div
           className="flex items-center justify-center text-white font-black"
@@ -37,7 +54,43 @@ export default function Header({ isConnected, lastUpdated }: HeaderProps) {
           </div>
         </div>
       </div>
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-2.5" style={{ flexWrap: 'wrap' }}>
+        {rolle ? (
+          <>
+            <span
+              data-testid="angemeldet-als"
+              title={display ? 'Dieses Display ist gekoppelt' : 'Admin-Sitzung'}
+              style={{
+                fontSize: 11.5, fontWeight: 700, letterSpacing: .5, padding: '4px 10px', borderRadius: 999,
+                background: rolle === 'admin' ? '#2a1212' : '#132017',
+                color: rolle === 'admin' ? '#ff6b6b' : '#4ade80',
+                border: `1px solid ${rolle === 'admin' ? '#5a1d1d' : '#1f3d29'}`,
+              }}
+            >
+              {display ? '🖥 ' : '🔓 '}{ROLLEN_NAME[rolle] || rolle}
+            </span>
+            {rolle === 'admin' && onZugaenge && (
+              <button type="button" style={knopf} onClick={onZugaenge}>🔑 Zugänge</button>
+            )}
+            {onAbmelden && (
+              <button type="button" style={knopf} onClick={onAbmelden}>
+                {display ? 'Entkoppeln' : 'Abmelden'}
+              </button>
+            )}
+          </>
+        ) : (
+          onAnmelden && (
+            <button
+              type="button"
+              style={knopf}
+              onClick={onAnmelden}
+              title={modus === 'offen' ? 'Lesen geht noch ohne Anmeldung' : undefined}
+            >
+              Anmelden
+            </button>
+          )
+        )}
+        <span style={{ width: 8 }} />
         <div
           className="pulse-dot"
           style={{

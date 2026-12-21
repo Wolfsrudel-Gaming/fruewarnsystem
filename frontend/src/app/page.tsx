@@ -11,7 +11,11 @@ import WeatherCard from '@/components/WeatherCard';
 import AirQualityCard from '@/components/AirQualityCard';
 import CategoryDetailModal from '@/components/CategoryDetailModal';
 import AppConnectCard from '@/components/AppConnectCard';
+import Anmeldung from '@/components/Anmeldung';
+import ZugaengeModal from '@/components/ZugaengeModal';
 import { useWebSocket } from '@/hooks/useWebSocket';
+import { useZugang } from '@/hooks/useZugang';
+import { clearToken, istGeraeteToken, rolleReicht } from '@/lib/zugang';
 import { useDashboardStore } from '@/store/dashboard';
 import { apiFetch } from '@/lib/api';
 
@@ -36,8 +40,15 @@ function flat(rs: any): any {
 
 export default function Dashboard() {
   const store = useDashboardStore();
-  const [, setRefreshKey] = useState(0);
   const [selectedCategory, setSelectedCategory] = useState<(typeof CATEGORIES)[number] | null>(null);
+  const { zugang, geladen, token, angemeldet, modus, anmeldungNoetig } = useZugang();
+  const [anmeldenOffen, setAnmeldenOffen] = useState(false);
+  const [zugaengeOffen, setZugaengeOffen] = useState(false);
+  const rolle = angemeldet ? zugang?.rolle ?? null : null;
+  // Ohne Anmeldung lässt der Server Einsatzaktionen nur im offenen Modus
+  // und im Übergang zu (siehe backend/app/api/zugang.py).
+  const darfEinsatz = rolleReicht(rolle, 'einsatz')
+    || (!angemeldet && (modus === 'offen' || modus === 'uebergang'));
 
   const onWsMessage = useCallback((msg: any) => {
     if ((msg.type === 'update' || msg.type === 'score_update') && msg.scores) {
@@ -45,7 +56,7 @@ export default function Dashboard() {
     }
   }, []);
 
-  const { isConnected } = useWebSocket(onWsMessage);
+  const { isConnected } = useWebSocket(onWsMessage, token, geladen && !anmeldungNoetig);
 
   const fetchOverview = async () => {
     try {
@@ -58,10 +69,25 @@ export default function Dashboard() {
   };
 
   useEffect(() => {
+    if (!geladen || anmeldungNoetig) return;
     fetchOverview();
     const interval = setInterval(fetchOverview, 60000);
     return () => clearInterval(interval);
-  }, []);
+  }, [geladen, anmeldungNoetig, token]);
+
+  const abmelden = () => {
+    if (istGeraeteToken() && !window.confirm(
+      'Dieses Display entkoppeln?\n\nDanach muss es mit einem neuen Code gekoppelt werden.',
+    )) return;
+    clearToken();
+  };
+
+  if (!geladen) {
+    return <div style={{ minHeight: '100vh' }} />;
+  }
+  if (anmeldungNoetig) {
+    return <Anmeldung vollbild />;
+  }
 
   const water = flat(store.riskScores.water);
   const weather = flat(store.riskScores.weather);
@@ -70,9 +96,19 @@ export default function Dashboard() {
   return (
     <div className="min-h-screen" style={{ padding: 24 }}>
       <div style={{ maxWidth: 1400, margin: '0 auto' }}>
-        <Header isConnected={isConnected} lastUpdated={store.lastUpdated} />
+        <Header
+          isConnected={isConnected}
+          lastUpdated={store.lastUpdated}
+          rolle={rolle}
+          display={angemeldet && zugang?.art === 'geraet'}
+          modus={modus}
+          onAnmelden={() => setAnmeldenOffen(true)}
+          onAbmelden={abmelden}
+          onZugaenge={() => setZugaengeOffen(true)}
+        />
 
-        <div className="grid grid-cols-1 xl:grid-cols-3" style={{ gap: 24 }}>
+        {/* key: Nach An- oder Abmeldung laden alle Karten mit dem neuen Zugang neu. */}
+        <div key={token || 'anonym'} className="grid grid-cols-1 xl:grid-cols-3" style={{ gap: 24 }}>
           {/* Gesamtrisiko */}
           <div className="card slide-in flex flex-col items-center justify-center" style={{ animationDelay: '.1s' }}>
             <div className="lbl" style={{ marginBottom: 24 }}>Gesamtrisiko</div>
@@ -143,15 +179,21 @@ export default function Dashboard() {
             </div>
             <AlertList
               alerts={store.activeAlerts}
-              onAcknowledge={() => setRefreshKey((k) => k + 1)}
+              onAcknowledge={() => fetchOverview()}
+              darfQuittieren={darfEinsatz}
             />
           </div>
 
           {/* App-Anbindung */}
           <div className="card slide-in xl:col-span-3" style={{ animationDelay: '.8s', padding: '20px 28px' }}>
-            <AppConnectCard />
+            <AppConnectCard onKoppeln={rolle === 'admin' ? () => setZugaengeOffen(true) : undefined} />
           </div>
         </div>
+
+        {anmeldenOffen && !angemeldet && (
+          <Anmeldung onFertig={() => setAnmeldenOffen(false)} onSchliessen={() => setAnmeldenOffen(false)} />
+        )}
+        {zugaengeOffen && rolle === 'admin' && <ZugaengeModal onClose={() => setZugaengeOffen(false)} />}
 
         {selectedCategory && (
           <CategoryDetailModal

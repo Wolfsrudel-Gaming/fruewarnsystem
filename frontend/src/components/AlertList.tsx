@@ -1,6 +1,7 @@
 'use client';
 
-import { apiFetch } from '@/lib/api';
+import { useState } from 'react';
+import { apiFetch, fehlerText } from '@/lib/api';
 
 interface Alert {
   id: number;
@@ -16,6 +17,8 @@ interface Alert {
 interface AlertListProps {
   alerts: Alert[];
   onAcknowledge?: (id: number) => void;
+  /** Ohne Rolle Einsatz lehnt der Server das Quittieren ab — dann gar nicht anbieten. */
+  darfQuittieren?: boolean;
 }
 
 const categoryIcons: Record<string, string> = {
@@ -38,7 +41,9 @@ function scoreColor(score: number): string {
   return '#eab308';
 }
 
-export default function AlertList({ alerts, onAcknowledge }: AlertListProps) {
+export default function AlertList({ alerts, onAcknowledge, darfQuittieren = true }: AlertListProps) {
+  const [fehler, setFehler] = useState<string | null>(null);
+
   if (alerts.length === 0) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 0' }}>
@@ -48,13 +53,23 @@ export default function AlertList({ alerts, onAcknowledge }: AlertListProps) {
     );
   }
 
+  // Vorher ohne Fehlerbehandlung: Scheiterte das Quittieren, passierte
+  // sichtbar nichts, und der Alarm galt beim Nutzer als erledigt.
   const handleAck = async (id: number) => {
-    await apiFetch(`/api/dashboard/alerts/${id}/acknowledge`, { method: 'POST' });
-    onAcknowledge?.(id);
+    setFehler(null);
+    try {
+      await apiFetch(`/api/dashboard/alerts/${id}/acknowledge`, { method: 'POST' });
+      onAcknowledge?.(id);
+    } catch (e) {
+      setFehler(fehlerText(e, 'Quittieren fehlgeschlagen — bitte erneut versuchen'));
+    }
   };
 
   return (
     <div>
+      {fehler && (
+        <div role="alert" style={{ color: '#ff6b6b', fontSize: 12.5, padding: '6px 0' }}>⚠ {fehler}</div>
+      )}
       {alerts.map((alert, i) => {
         const color = scoreColor(alert.score);
         return (
@@ -91,7 +106,7 @@ export default function AlertList({ alerts, onAcknowledge }: AlertListProps) {
                   })}
                 </span>
                 <span>Eskalation {alert.escalation_level}</span>
-                {!alert.acknowledged ? (
+                {!alert.acknowledged ? (darfQuittieren ? (
                   <button
                     onClick={() => handleAck(alert.id)}
                     style={{
@@ -102,6 +117,8 @@ export default function AlertList({ alerts, onAcknowledge }: AlertListProps) {
                     Quittieren
                   </button>
                 ) : (
+                  <span title="Quittieren braucht die Rolle Einsatz">nicht quittiert</span>
+                )) : (
                   <span style={{ color: '#22c55e' }}>✓ Quittiert</span>
                 )}
               </div>
