@@ -1,10 +1,11 @@
 import asyncio
+import json
 import logging
 from contextlib import asynccontextmanager
 
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
@@ -14,6 +15,11 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from app.config import settings
 from app.models.database import init_db
 from app.api.sparsam import ETagMiddleware
+from app.api.protokoll import ZugriffsprotokollMiddleware
+from app.api.zugang import (
+    ANONYM, cors_herkuenfte, melde_anmeldestand, websocket_zugang,
+    wirksamer_modus, zugangspruefung,
+)
 from app.api.routes import dashboard, system, auth, webhooks, analysis
 from app.api.websocket.manager import ws_manager
 from app.collectors.water.pegel_collector import collect_water_levels
@@ -167,6 +173,8 @@ async def lifespan(app: FastAPI):
     # Backend zwoelf Stunden lang am Start gehindert.
     from app.config import pruefe_unbekannte_einstellungen
     pruefe_unbekannte_einstellungen()
+    melde_anmeldestand()
+    logger.info("Zugangsmodus: %s", wirksamer_modus())
 
     await init_db()
     await seed_default_thresholds()
@@ -272,13 +280,24 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# CORS: nur die eigene Herkunft. Frueher allow_origins=["*"] zusammen mit
+# allow_credentials=True — jede beliebige Webseite haette im Browser eines
+# angemeldeten Nutzers Anfragen an dieses Backend stellen und die Antworten
+# lesen koennen. Angemeldet wird per Bearer-Kopfzeile, Cookies braucht es
+# nicht, also auch keine "credentials".
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=cors_herkuenfte(),
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_headers=["Authorization", "Content-Type", "If-None-Match",
+                   "X-Webhook-Absender", "X-Signature"],
+    expose_headers=["ETag"],
 )
+
+# Jede aendernde Aktion protokollieren (Audit C.9). Innen, damit der
+# tatsaechliche Status der Antwort mitgeschrieben wird.
+app.add_middleware(ZugriffsprotokollMiddleware)
 
 # Datenvolumen sparen — die App laeuft auf Mobilfunk und fragt jede Minute elf
 # Endpunkte ab. Einzelheiten in app/api/sparsam.py.
@@ -294,21 +313,79 @@ app.add_middleware(GZipMiddleware, minimum_size=500, compresslevel=6)
 # fws-grafana, und beide sind weg. Das genutzte Grafana liest direkt aus der
 # Datenbank. Ein Metrik-Endpunkt ohne Abnehmer ist nur Angriffsflaeche.
 
-app.include_router(auth.router)
-app.include_router(dashboard.router)
-app.include_router(system.router)
-app.include_router(webhooks.router)
-app.include_router(analysis.router)
+# Jede Route laeuft durch zugangspruefung. Welche Rolle sie braucht, steht
+# zentral in app/api/zugang.py — nicht verteilt an jedem Endpunkt, wo es sich
+# vergessen liesse.
+_geprueft = [Depends(zugangspruefung)]
+app.include_router(auth.router, dependencies=_geprueft)
+app.include_router(dashboard.router, dependencies=_geprueft)
+app.include_router(system.router, dependencies=_geprueft)
+app.include_router(webhooks.router, dependencies=_geprueft)
+app.include_router(analysis.router, dependencies=_geprueft)
+
+
+# Frist fuer die Anmeldung am WebSocket im Pflichtmodus.
+WS_ANMELDEFRIST_S = 10
+# Schliesscode fuer "nicht angemeldet" (eigener Bereich 4000-4999).
+WS_NICHT_ANGEMELDET = 4401
+
+
+def _als_json(roh: str):
+    try:
+        wert = json.loads(roh)
+    except (ValueError, TypeError):
+        return None
+    return wert if isinstance(wert, dict) else None
 
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
-    await ws_manager.connect(websocket)
+    """Lagemeldungen in Echtzeit.
+
+    Angemeldet wird mit der ERSTEN Nachricht
+        {"typ": "anmeldung", "token": "..."}
+    und nicht ueber die Adresse: Adressen landen in den Protokollen von Nginx
+    und Proxys, und mit ihnen das Token.
+
+    Im Pflichtmodus kommt ein Client erst nach erfolgreicher Anmeldung in die
+    Verteilerliste — vorher sieht er keine einzige Lagemeldung. In den
+    Uebergangsmodi laeuft er ohne Anmeldung mit; schickt er aber ein Token,
+    wird es geprueft, und ein ungueltiges trennt die Verbindung, damit die App
+    merkt, dass sie neu gekoppelt werden muss.
+    """
+    await websocket.accept()
+    zugang = ANONYM
     try:
+        if wirksamer_modus() == "pflicht":
+            try:
+                roh = await asyncio.wait_for(websocket.receive_text(),
+                                             timeout=WS_ANMELDEFRIST_S)
+            except asyncio.TimeoutError:
+                await websocket.close(code=WS_NICHT_ANGEMELDET)
+                return
+            zugang = await websocket_zugang(_als_json(roh))
+            if zugang is None or zugang.art == "anonym":
+                await websocket.close(code=WS_NICHT_ANGEMELDET)
+                return
+            await websocket.send_json({"typ": "angemeldet", "rolle": zugang.rolle})
+
+        await ws_manager.aufnehmen(websocket, zugang)
         while True:
             data = await websocket.receive_text()
             if data == "ping":
                 await ws_manager.send_personal(websocket, {"type": "pong"})
+                continue
+            nachricht = _als_json(data)
+            if nachricht and (nachricht.get("typ") == "anmeldung"
+                              or nachricht.get("type") == "auth"):
+                neu = await websocket_zugang(nachricht)
+                if neu is None:
+                    await ws_manager.disconnect(websocket)
+                    await websocket.close(code=WS_NICHT_ANGEMELDET)
+                    return
+                ws_manager.zugang_setzen(websocket, neu)
+                await ws_manager.send_personal(
+                    websocket, {"typ": "angemeldet", "rolle": neu.rolle})
     except WebSocketDisconnect:
         await ws_manager.disconnect(websocket)
 

@@ -743,3 +743,59 @@ class SocialPost(Base):
         Index("ix_social_incident_time", "is_incident", "posted_at"),
         Index("ix_social_scope_time", "scope", "posted_at"),
     )
+
+
+# --- Zugang: Geraete, Kopplung, Protokoll (Audit 21.12.2026, Abschnitt C) ---
+
+class Geraet(Base):
+    """Ein gekoppeltes Geraet mit eigenem Zugriffstoken.
+
+    Frueher gab es ein einziges Admin-Passwort fuer alles und fuer alle. Jetzt
+    bekommt jedes Geraet ein eigenes Token und laesst sich einzeln widerrufen
+    — ein verlorenes Handy sperrt man, ohne alle anderen neu einzurichten.
+
+    Gespeichert wird NUR der SHA-256-Hash des Tokens. Wer die Datenbank liest,
+    kann sich damit nicht anmelden. Das Token selbst sieht nur das Geraet,
+    genau einmal, bei der Kopplung.
+    """
+    __tablename__ = "geraete"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String(120), nullable=False)
+    # lesen | einsatz | admin
+    rolle = Column(String(20), nullable=False)
+    token_hash = Column(String(64), unique=True, nullable=False, index=True)
+    erstellt_am = Column(DateTime, default=func.now(), index=True)
+    erstellt_von = Column(String(120), nullable=True)
+    zuletzt_genutzt = Column(DateTime, nullable=True)
+    widerrufen_am = Column(DateTime, nullable=True)
+
+
+class Kopplungscode(Base):
+    """Einmaliger, kurz gueltiger Code, gegen den ein Geraet sein Token tauscht.
+
+    Auch hier nur der Hash. Ein Code gilt einmal und wenige Minuten.
+    """
+    __tablename__ = "kopplungscodes"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    code_hash = Column(String(64), unique=True, nullable=False, index=True)
+    rolle = Column(String(20), nullable=False)
+    name_vorschlag = Column(String(120), nullable=True)
+    gueltig_bis = Column(DateTime, nullable=False)
+    erstellt_am = Column(DateTime, default=func.now(), index=True)
+    erstellt_von = Column(String(120), nullable=True)
+    eingeloest_am = Column(DateTime, nullable=True)
+    geraet_id = Column(Integer, nullable=True)
+
+
+class Zugriffsprotokoll(Base):
+    """Jede aendernde Aktion: wer, wann, was, mit welchem Ergebnis."""
+    __tablename__ = "zugriffsprotokoll"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    zeitpunkt = Column(DateTime, default=func.now(), index=True)
+    wer = Column(String(120), nullable=False)
+    rolle = Column(String(20), nullable=True)
+    geraet_id = Column(Integer, nullable=True, index=True)
+    methode = Column(String(10), nullable=False)
+    pfad = Column(String(300), nullable=False)
+    status = Column(Integer, nullable=True)
+    ip = Column(String(64), nullable=True)

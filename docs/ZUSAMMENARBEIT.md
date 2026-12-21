@@ -61,6 +61,7 @@ Regeln:
 - Sicherheitsgrundsätze der Container stehen oben in `docker-compose.yml`. Für die
   Entwicklung mit Live-Code: `docker compose -f docker-compose.yml -f docker-compose.dev.yml up`
   — **nie auf dem Server**.
+- Anmeldung, Geräte-Kopplung, Rollen und Zugangsmodus: [`docs/ZUGANG.md`](ZUGANG.md).
 - Alle Ports sind localhost-only gebunden; öffentlich erreichbar ist nur der
   Host-Nginx unter `/fruelage` (Frontend, `/fruelage/api` Backend, `/fruelage/ws` WebSocket).
 

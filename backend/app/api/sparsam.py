@@ -66,7 +66,10 @@ class ETagMiddleware(BaseHTTPMiddleware):
         # Die App darf den letzten Stand kurz wiederverwenden, muss ihn aber
         # beim Server rueckfragen. Ein Warnsystem darf nichts aus dem
         # Zwischenspeicher zeigen, ohne zu pruefen.
-        kopf["Cache-Control"] = "no-cache, must-revalidate"
+        # "private": Antworten haengen jetzt am Zugang. Kein gemeinsamer
+        # Zwischenspeicher (Proxy, CDN) darf sie fuer andere aufheben.
+        kopf["Cache-Control"] = "private, no-cache, must-revalidate"
+        kopf["Vary"] = "Authorization, Accept-Encoding"
 
         if request.headers.get("if-none-match") == kennung:
             kopf.pop("content-length", None)

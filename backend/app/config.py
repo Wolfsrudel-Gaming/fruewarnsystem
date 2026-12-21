@@ -21,11 +21,48 @@ class Settings(BaseSettings):
     # Redis
     redis_url: str = "redis://redis:6379/0"
 
-    # Auth
-    secret_key: str = "CHANGE_ME_IN_PRODUCTION"
-    access_token_expire_minutes: int = 1440
+    # --- Zugang (Audit 21.12.2026, Abschnitt C; Einzelheiten in app/api/zugang.py)
+
+    # offen     — ohne Anmeldung alles erlaubt, wie bis zum 21.12. Nur fuer den
+    #             Uebergang, bis App und Dashboard Tokens schicken.
+    # uebergang — ohne Anmeldung nur lesen und Einsatzaktionen (quittieren,
+    #             Rueckmeldung, Einsaetze). Schwellen, Kalibrierung, Wissen,
+    #             Wartung, Berichte brauchen ein Token.
+    # pflicht   — ohne gueltiges Token nichts ausser /health, Anmeldung und
+    #             Kopplung. Das Ziel.
+    # Unabhaengig vom Modus brauchen Geraeteverwaltung, Kopplung und Protokoll
+    # IMMER einen echten Admin — sonst koennte sich im offenen Modus jeder ein
+    # Admin-Geraet koppeln, das das Umschalten auf "pflicht" ueberlebt.
+    auth_modus: str = "offen"
+
+    # Signierschluessel fuer Admin-Sitzungen (JWT). KEIN Standardwert: Der
+    # fruehere Standard "CHANGE_ME_IN_PRODUCTION" stand im Code, und wer ihn
+    # kennt, faelscht damit Admin-Sitzungen. Fehlt er, wird pro Prozess ein
+    # zufaelliger erzeugt (siehe zugang.signierschluessel). Erzeugen:
+    #   python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+    secret_key: str = ""
+    # Admin-Sitzungen gelten eine Schicht lang, nicht einen ganzen Tag.
+    access_token_expire_minutes: int = 480
     admin_username: str = "admin"
-    admin_password: str = "CHANGE_ME"
+    # Bevorzugt: bcrypt-Hash. Erzeugen mit
+    #   docker exec fws-backend python -m app.werkzeuge.passwort
+    admin_password_hash: str = ""
+    # Klartext wird noch angenommen, aber laut bemaengelt. KEIN Standardwert:
+    # Frueher stand hier "CHANGE_ME" — fehlte die Einstellung, konnte sich jeder
+    # mit admin/CHANGE_ME anmelden.
+    admin_password: str = ""
+
+    # Erlaubte Herkunft fuer Browser-Anfragen (CORS), kommagetrennt. Frueher
+    # "*" zusammen mit allow_credentials — jede Webseite haette im Namen eines
+    # angemeldeten Browsers Anfragen stellen koennen. Leer = aus public_url.
+    cors_origins: str = ""
+
+    # Eingehende Webhooks: Geheimnis je Absender, "absender=geheimnis",
+    # kommagetrennt. Ohne Eintrag wird JEDER eingehende Webhook abgelehnt.
+    webhook_geheimnisse: str = ""
+
+    # Wie lange ein Kopplungscode gilt.
+    kopplung_gueltig_minuten: int = 10
 
     # Telegram
     telegram_bot_token: Optional[str] = None

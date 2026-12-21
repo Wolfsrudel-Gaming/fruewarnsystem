@@ -15,6 +15,13 @@ relativ dazu, z. B. `GET https://riegel-troisdorf.de/fruelage/api/dashboard/over
 Interaktive Swagger-Doku: `https://riegel-troisdorf.de/fruelage/api/docs` (falls per Nginx freigegeben)
 bzw. lokal `http://127.0.0.1:8010/docs` auf dem Server.
 
+## Anmeldung
+
+Jede Anfrage außer `GET /api/system/health` braucht `Authorization: Bearer <token>`,
+sobald der Server im Modus `uebergang` oder `pflicht` läuft. Kopplung, Rollen und die
+WebSocket-Anmeldung (erste Nachricht `{"typ":"anmeldung","token":…}`) sind in
+[`docs/ZUGANG.md`](ZUGANG.md) beschrieben.
+
 ## Verbindungsdaten (maschinenlesbar)
 
 `GET /api/system/app-connect`

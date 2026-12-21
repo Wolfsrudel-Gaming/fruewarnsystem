@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models.database import get_db
 from app.models.schemas import NewsItem, Alert, RiskScore
-from app.api.routes.auth import get_current_user
 
 router = APIRouter(prefix="/api/analysis", tags=["analysis"])
 
@@ -25,7 +24,7 @@ class AnalyzeRequest(BaseModel):
 
 
 @router.get("/report")
-async def lagebericht(user=Depends(get_current_user)):
+async def lagebericht():
     """Lagebericht — regelbasiert aus der erfassten Lage.
 
     Baute den Bericht frueher selbst zusammen und rief dafuer das lokale
