@@ -48,7 +48,6 @@ Regeln:
 - `.env` auf dem Server (nicht im Repo), relevante Werte:
   - `FWS_PUBLIC_URL=https://riegel-troisdorf.de/fruelage` — öffentliche Basis-URL,
     wird u. a. für den App-Sync-Link verwendet.
-  - `FWS_OLLAMA_MODEL=llama3.2:3b` — lokales LLM für News-Analyse.
   - `FWS_AUTO_UPDATE_ENABLED=false` — der interne Backend-Updater ist deaktiviert,
     der dedizierte Updater-Container ist die einzige Deployment-Instanz.
 - Alle Ports sind localhost-only gebunden; öffentlich erreichbar ist nur der

@@ -35,9 +35,19 @@ class Settings(BaseSettings):
     # Firebase (FCM)
     firebase_credentials_path: Optional[str] = None
 
-    # ntfy.sh
-    ntfy_server: str = "https://ntfy.sh"
-    ntfy_topic: str = "drk-troisdorf-fws"
+    # ntfy — STANDARDMAESSIG AUS.
+    #
+    # Frueher war hier der oeffentliche Dienst ntfy.sh mit einem festen,
+    # erratbaren Topic-Namen voreingestellt. Ohne jede Konfiguration gingen
+    # Lagemeldungen damit nach aussen: Wer den Namen kennt oder rät, liest mit. Ein
+    # Warnsystem fuer Bevoelkerungsschutz darf nicht von sich aus nach aussen
+    # senden.
+    #
+    # Wird ntfy wieder gebraucht: nur ein eigener Server, ein zufaelliger
+    # Topic-Name (etwa `openssl rand -hex 16`) und ein Zugriffstoken.
+    ntfy_server: str = ""
+    ntfy_topic: str = ""
+    ntfy_token: str = ""
 
     # SMS (Twilio)
     twilio_account_sid: Optional[str] = None
@@ -148,7 +158,61 @@ class Settings(BaseSettings):
     tiktok_client_key: str = ""
     tiktok_client_secret: str = ""
 
-    model_config = {"env_file": ".env", "env_prefix": "FWS_"}
+    # extra="ignore": Ein unbekannter Eintrag in .env darf das System NICHT
+    # stoppen.
+    #
+    # Am 21.12.2026 standen nach dem Ausbau der lokalen KI noch
+    # FWS_OLLAMA_URL und FWS_OLLAMA_MODEL in der .env auf dem Server.
+    # pydantic-settings lehnt unbekannte Felder standardmaessig ab
+    # (extra_forbidden), und weil settings unten beim Import gebaut wird,
+    # startete das Backend gar nicht erst — rund zwoelf Stunden Ausfall,
+    # 698 Neustarts. Ein liegengebliebener Konfigurationseintrag hat ein
+    # Warnsystem abgeschaltet.
+    #
+    # Unbekannte Eintraege werden deshalb verworfen, aber LAUT gemeldet
+    # (siehe pruefe_unbekannte_einstellungen) — damit ein Tippfehler im
+    # Namen nicht still ignoriert wird.
+    model_config = {"env_file": ".env", "env_prefix": "FWS_",
+                    "extra": "ignore"}
+
+
+def pruefe_unbekannte_einstellungen(env_datei: str = ".env") -> list:
+    """FWS_-Eintraege finden, die kein Feld der Einstellungen sind.
+
+    Gibt die Namen zurueck und protokolliert sie als Warnung. Bricht nie ab.
+    """
+    import logging
+    import os
+    from pathlib import Path
+
+    bekannt = {f"FWS_{name}".upper() for name in Settings.model_fields}
+    gefunden = set()
+
+    for name in os.environ:
+        if name.upper().startswith("FWS_"):
+            gefunden.add(name.upper())
+
+    pfad = Path(env_datei)
+    if pfad.is_file():
+        try:
+            for zeile in pfad.read_text(encoding="utf-8").splitlines():
+                zeile = zeile.strip()
+                if not zeile or zeile.startswith("#") or "=" not in zeile:
+                    continue
+                name = zeile.split("=", 1)[0].strip()
+                if name.lower().startswith("export "):
+                    name = name[7:].strip()
+                if name.upper().startswith("FWS_"):
+                    gefunden.add(name.upper())
+        except OSError:
+            pass
+
+    unbekannt = sorted(gefunden - bekannt)
+    if unbekannt:
+        logging.getLogger(__name__).warning(
+            "Unbekannte Einstellungen werden ignoriert: %s — veraltet oder "
+            "vertippt?", ", ".join(unbekannt))
+    return unbekannt
 
 
 settings = Settings()

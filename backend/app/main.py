@@ -182,6 +182,12 @@ def _serialize_scores(scores: dict) -> dict:
 async def lifespan(app: FastAPI):
     logger.info(f"Starting {settings.app_name} v{settings.app_version}")
 
+    # Veraltete oder vertippte FWS_-Eintraege melden. Sie werden ignoriert —
+    # seit dem 21.12.2026 hat ein liegengebliebenes FWS_OLLAMA_URL das
+    # Backend zwoelf Stunden lang am Start gehindert.
+    from app.config import pruefe_unbekannte_einstellungen
+    pruefe_unbekannte_einstellungen()
+
     await init_db()
     await seed_default_thresholds()
 

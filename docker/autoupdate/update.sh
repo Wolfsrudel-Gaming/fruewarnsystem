@@ -5,8 +5,10 @@ REPO_DIR="${REPO_DIR:-/opt/fruewarnsystem}"
 COMPOSE_FILE="${COMPOSE_FILE:-/opt/fruewarnsystem/docker-compose.yml}"
 UPDATE_BRANCH="${UPDATE_BRANCH:-main}"
 CHECK_INTERVAL="${CHECK_INTERVAL:-60}"
+# ntfy standardmaessig aus — nur mit eigenem Server, Topic UND Token.
 NTFY_TOPIC="${NTFY_TOPIC:-}"
-NTFY_SERVER="${NTFY_SERVER:-https://ntfy.sh}"
+NTFY_SERVER="${NTFY_SERVER:-}"
+NTFY_TOKEN="${NTFY_TOKEN:-}"
 # KRITISCH: Ohne festen Projektnamen nimmt Compose den Ordnernamen (/repo -> "repo")
 # und versucht neue Container zu erzeugen -> Name-Konflikt mit laufenden fws-* Containern.
 COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-fruewarnsystem}"
@@ -25,14 +27,21 @@ notify() {
     local message="$2"
     local priority="${3:-default}"
 
-    if [ -n "$NTFY_TOPIC" ]; then
-        curl -s \
-            -H "Title: $title" \
-            -H "Priority: $priority" \
-            -H "Tags: gear" \
-            -d "$message" \
-            "$NTFY_SERVER/$NTFY_TOPIC" > /dev/null || true
+    # Nur mit eigenem Server, Topic und Token. An ntfy.sh wird nie gesendet:
+    # Dort liest jeder mit, der den Topic-Namen kennt.
+    if [ -z "$NTFY_SERVER" ] || [ -z "$NTFY_TOPIC" ] || [ -z "$NTFY_TOKEN" ]; then
+        return 0
     fi
+    case "$NTFY_SERVER" in
+        *://ntfy.sh|*://ntfy.sh/*|*.ntfy.sh*) return 0 ;;
+    esac
+    curl -s \
+        -H "Authorization: Bearer $NTFY_TOKEN" \
+        -H "Title: $title" \
+        -H "Priority: $priority" \
+        -H "Tags: gear" \
+        -d "$message" \
+        "${NTFY_SERVER%/}/$NTFY_TOPIC" > /dev/null || true
 }
 
 wait_for_backend() {
@@ -181,7 +190,7 @@ log "Repository: $REPO_DIR"
 log "Branch: $UPDATE_BRANCH"
 log "Project: $COMPOSE_PROJECT_NAME"
 log "Check interval: ${CHECK_INTERVAL}s"
-log "Notifications: ${NTFY_TOPIC:-disabled}"
+log "Notifications: $([ -n "$NTFY_TOPIC" ] && [ -n "$NTFY_TOKEN" ] && echo aktiv || echo aus)"
 
 sleep 5
 

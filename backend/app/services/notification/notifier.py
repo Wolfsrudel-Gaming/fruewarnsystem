@@ -16,7 +16,7 @@ async def send_alert_notifications(alert: Alert):
 
     for channel in channels:
         try:
-            if channel == "push" and settings.ntfy_topic:
+            if channel == "push" and ntfy_eingerichtet():
                 await _send_ntfy(alert)
                 sent.append("ntfy")
             elif channel == "telegram" and settings.telegram_bot_token:
@@ -58,19 +58,48 @@ def _format_alert_message(alert: Alert) -> str:
     )
 
 
+# Oeffentliche ntfy-Instanzen. Dorthin wird nicht gesendet, auch wenn ein Topic
+# gesetzt ist: Jeder, der den Topic-Namen kennt, liest dort mit.
+OEFFENTLICHE_NTFY = ("ntfy.sh",)
+
+
+def ntfy_eingerichtet() -> bool:
+    """Ist ntfy so eingerichtet, dass gesendet werden darf?
+
+    Server UND Topic muessen gesetzt sein, und der Server darf keine
+    oeffentliche Instanz sein. Reine Funktion, damit pruefbar.
+    """
+    from urllib.parse import urlparse
+
+    server = (settings.ntfy_server or "").strip()
+    if not server or not (settings.ntfy_topic or "").strip():
+        return False
+    host = (urlparse(server).hostname or "").lower()
+    if any(host == o or host.endswith("." + o) for o in OEFFENTLICHE_NTFY):
+        logger.warning(
+            "ntfy auf oeffentlichem Server (%s) — Versand verweigert. "
+            "Nur ein eigener Server ist zulaessig.", host)
+        return False
+    return True
+
+
 async def _send_ntfy(alert: Alert):
     priority = "5" if alert.score >= 80 else "4" if alert.score >= 50 else "3"
     tags = "rotating_light" if alert.score >= 70 else "warning"
 
+    kopf = {
+        "Title": f"DRK Frühwarnung: {alert.category.value}",
+        "Priority": priority,
+        "Tags": tags,
+    }
+    if settings.ntfy_token:
+        kopf["Authorization"] = f"Bearer {settings.ntfy_token}"
+
     async with httpx.AsyncClient() as client:
         await client.post(
-            f"{settings.ntfy_server}/{settings.ntfy_topic}",
+            f"{settings.ntfy_server.rstrip('/')}/{settings.ntfy_topic}",
             content=_format_alert_message(alert),
-            headers={
-                "Title": f"DRK Frühwarnung: {alert.category.value}",
-                "Priority": priority,
-                "Tags": tags,
-            },
+            headers=kopf,
             timeout=10,
         )
     logger.info(f"ntfy notification sent for alert {alert.id}")
