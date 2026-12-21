@@ -102,38 +102,27 @@ async def _build_context() -> dict:
 async def generate_and_store() -> dict:
     """Erzeugt einen neuen Bericht und legt ihn ab.
 
-    Fällt das LLM aus, wird der regelbasierte Bericht gespeichert — besser
-    ein einfacher Lagebericht als gar keiner.
+    Der Bericht wird regelbasiert aus der Lage gebaut. Bis zum 21.12.2026 kam
+    er wahlweise aus einem lokalen Sprachmodell; das ist entfernt worden, weil
+    es viel Rechenleistung band, wiederholt abstuerzte und den Bericht
+    unvorhersehbar machte — mal formuliert, mal regelbasiert, je nachdem ob
+    das Modell gerade lief. Ein Lagebericht, der immer gleich aufgebaut ist,
+    laesst sich im Einsatz schneller lesen als einer, der gut klingt.
     """
     if _generation_lock.locked():
         logger.info("Berichtserzeugung laeuft bereits, ueberspringe")
         return {}
 
     async with _generation_lock:
-        from app.api.routes.analysis import _generate_fallback_report
-        from app.services.analysis.llm_analyzer import analyzer
-
         started = time.monotonic()
         context = await _build_context()
-
-        report = None
-        llm_generated = False
-        try:
-            if await analyzer.check_availability():
-                report = await analyzer.generate_situation_report(context)
-                llm_generated = report is not None
-        except Exception as e:
-            logger.error("LLM-Bericht fehlgeschlagen: %s", e)
-
-        if not report:
-            report = _generate_fallback_report(context)
-
+        report = baue_lagebericht(context)
         duration = round(time.monotonic() - started, 1)
 
         entry = SituationReportCache(
             report=report,
-            llm_generated=llm_generated,
-            model=settings.ollama_model if llm_generated else None,
+            llm_generated=False,
+            model=None,
             context_summary={
                 "risk_categories": len(context["risk_scores"]),
                 "active_alerts": len(context["active_alerts"]),
@@ -155,10 +144,7 @@ async def generate_and_store() -> dict:
             await session.commit()
             await session.refresh(entry)
 
-        logger.info(
-            "Lagebericht erzeugt in %.1fs (%s)",
-            duration, "LLM" if llm_generated else "regelbasiert",
-        )
+        logger.info("Lagebericht erzeugt in %.1fs (regelbasiert)", duration)
         return _serialize(entry)
 
 
@@ -178,7 +164,7 @@ async def get_latest(max_age: timedelta = MAX_AGE) -> dict:
     if entry is None:
         # Noch nie erzeugt: der regelbasierte Bericht ist schnell genug,
         # um ihn direkt zu liefern.
-        return await _generate_fallback_now()
+        return await _erzeuge_sofort()
 
     data = _serialize(entry)
     if data["age_minutes"] > max_age.total_seconds() / 60:
@@ -187,13 +173,12 @@ async def get_latest(max_age: timedelta = MAX_AGE) -> dict:
     return data
 
 
-async def _generate_fallback_now() -> dict:
+async def _erzeuge_sofort() -> dict:
     """Regelbasierter Sofortbericht, wenn noch keiner vorliegt."""
-    from app.api.routes.analysis import _generate_fallback_report
 
     context = await _build_context()
     entry = SituationReportCache(
-        report=_generate_fallback_report(context),
+        report=baue_lagebericht(context),
         llm_generated=False,
         context_summary={
             "risk_categories": len(context["risk_scores"]),
@@ -234,3 +219,68 @@ def _serialize(entry: SituationReportCache) -> dict:
         "context_summary": entry.context_summary or {},
         "refreshing": False,
     }
+
+
+def baue_lagebericht(context: dict) -> str:
+    """Lagebericht aus der Lage bauen — regelbasiert, ohne Sprachmodell.
+
+    Hiess bis zum 21.12.2026 _generate_fallback_report und stand in den
+    API-Routen, obwohl der Berichtsdienst sie importierte. Seit die lokale KI
+    entfernt ist, ist das kein Rueckfall mehr, sondern der Weg.
+    """
+    lines = [
+        f"# Lagebericht DRK Troisdorf",
+        f"Erstellt: {datetime.utcnow().strftime('%d.%m.%Y %H:%M')} UTC",
+        "Regelbasiert aus der erfassten Lage erzeugt.",
+        "",
+        "## Risikobewertung",
+    ]
+
+    scores = context.get("risk_scores", {})
+    for cat, data in sorted(scores.items(), key=lambda x: x[1].get("score", 0), reverse=True):
+        score = data.get("score", 0)
+        bar = "█" * int(score / 10) + "░" * (10 - int(score / 10))
+        lines.append(f"- {cat}: {bar} {score:.0f}/100 - {data.get('detail', '')}")
+
+    # Die Einsatzerwartung ist der Teil, der die Zahlen erst nutzbar macht.
+    deployment = context.get("deployment") or {}
+    if deployment.get("label"):
+        lines.append("")
+        lines.append("## Bedeutung für die Bereitschaft Troisdorf")
+        lines.append(f"**{deployment['label']}** — {deployment.get('description', '')}")
+        for reason in deployment.get("reasons", []):
+            lines.append(f"- {reason}")
+        if deployment.get("components"):
+            lines.append(
+                "- Voraussichtlich gebraucht: "
+                + ", ".join(deployment["components"])
+            )
+
+    alerts = context.get("active_alerts", [])
+    if alerts:
+        lines.append("")
+        lines.append("## Aktive Alarme")
+        for a in alerts:
+            lines.append(f"- [{a['category']}] {a['title']} (Score: {a['score']:.0f})")
+    else:
+        lines.append("\nKeine aktiven Alarme.")
+
+    knowledge = context.get("knowledge") or []
+    if knowledge:
+        lines.append("")
+        lines.append("## Einsatzwissen zur Lage")
+        for k in knowledge[:5]:
+            lines.append(f"- **{k.get('title', '')}** ({k.get('source') or 'intern'})")
+
+    news = context.get("relevant_news", [])
+    if news:
+        lines.append("")
+        lines.append("## Relevante Nachrichten")
+        for n in news[:10]:
+            lines.append(f"- [{n.get('source', '')}] {n['title']}")
+            # Ortsbezug statt KI-Deutung: Er sagt, warum die Meldung hier
+            # ueberhaupt auftaucht, und ist nachvollziehbar.
+            if n.get("category"):
+                lines.append(f"  Kategorie: {n['category']}")
+
+    return "\n".join(lines)

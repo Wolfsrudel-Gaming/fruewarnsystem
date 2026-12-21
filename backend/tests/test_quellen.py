@@ -300,6 +300,99 @@ def test_jeder_collector_filtert_vor_dem_schreiben():
         "ungefiltertes Modell(**data) gefunden: " + ", ".join(ungefiltert))
 
 
+# --- Die lokale KI bleibt draussen ---
+
+def test_keine_spur_der_lokalen_ki_mehr():
+    """Am 21.12.2026 entfernt: acht Gigabyte Arbeitsspeicher, wiederholte
+    Abstuerze, und ein Urteil, das die Stichwort- und Ortsbewertung inzwischen
+    selbst faellt. Schlimmer als der Verbrauch war die Unberechenbarkeit —
+    faellt das Modell aus, aendert sich die Relevanzberechnung schlagartig,
+    und dieselbe Meldung wird einmal so und einmal anders bewertet.
+    """
+    from pathlib import Path
+
+    import ast
+    import io
+    import tokenize
+
+    def ohne_erlaeuterung(quelle: str) -> str:
+        """Kommentare und Docstrings entfernen.
+
+        Der Ausbau ist im Code ausfuehrlich begruendet, und dabei kommen die
+        Begriffe naturgemaess vor. Geprueft wird deshalb nur, was
+        AUSGEFUEHRT wird.
+        """
+        ohne_kommentar = []
+        for tok in tokenize.generate_tokens(io.StringIO(quelle).readline):
+            if tok.type != tokenize.COMMENT:
+                ohne_kommentar.append(tok)
+        text = tokenize.untokenize(ohne_kommentar)
+        baum = ast.parse(text)
+        docstrings = set()
+        for knoten in ast.walk(baum):
+            if isinstance(knoten, (ast.Module, ast.ClassDef,
+                                   ast.FunctionDef, ast.AsyncFunctionDef)):
+                doc = ast.get_docstring(knoten, clean=False)
+                if doc:
+                    docstrings.add(doc)
+        for doc in docstrings:
+            text = text.replace(doc, "")
+        return text.lower()
+
+    wurzel = Path(__file__).resolve().parents[1] / "app"
+    treffer = []
+    for datei in wurzel.rglob("*.py"):
+        try:
+            text = ohne_erlaeuterung(datei.read_text(encoding="utf-8"))
+        except (SyntaxError, tokenize.TokenError):
+            continue
+        for begriff in ("ollama", "llm_analyzer", "analyze_article",
+                        "analyze_batch", "check_availability"):
+            if begriff in text:
+                treffer.append(f"{datei.name}: {begriff}")
+    assert not treffer, f"KI-Reste im ausgefuehrten Code: {', '.join(treffer)}"
+
+
+def test_relevanz_kommt_allein_aus_stichwort_und_ort():
+    """Vorher ging das Urteil des Sprachmodells mit 70 Prozent in die
+    Relevanz ein, das Stichwortergebnis nur mit 30. Jetzt ist
+    _calculate_relevance der einzige Weg — nachvollziehbar und ohne
+    Fremdleistung."""
+    import inspect
+
+    from app.collectors.news import news_collector
+
+    quelle = inspect.getsource(news_collector)
+    assert "_run_llm_analysis" not in quelle
+    assert "_apply_analysis" not in quelle
+    assert "analyze_news_backlog" not in quelle
+    assert "_calculate_relevance" in quelle
+
+
+def test_lagebericht_braucht_kein_sprachmodell():
+    """Der Bericht war vorher mal formuliert, mal regelbasiert — je nachdem ob
+    das Modell lief. Ein Lagebericht, der immer gleich aufgebaut ist, laesst
+    sich im Einsatz schneller lesen als einer, der gut klingt."""
+    from app.services.analysis.report_service import baue_lagebericht
+
+    bericht = baue_lagebericht({
+        "risk_scores": {"power": {"score": 80, "detail": "Stromausfall"}},
+        "deployment": {"label": "Bereitstellung wahrscheinlich",
+                       "description": "Kraefte bereithalten",
+                       "reasons": ["power steht bei 80/100"],
+                       "components": ["Verpflegung"]},
+        "active_alerts": [], "relevant_news": [], "knowledge": [],
+    })
+    assert "Lagebericht" in bericht
+    assert "Bereitstellung wahrscheinlich" in bericht
+    assert "80/100" in bericht
+
+
+def test_lagebericht_bricht_bei_leerer_lage_nicht():
+    from app.services.analysis.report_service import baue_lagebericht
+    assert baue_lagebericht({}) 
+
+
 if __name__ == "__main__":
     import traceback
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]

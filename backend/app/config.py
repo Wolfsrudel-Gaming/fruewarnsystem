@@ -52,9 +52,10 @@ class Settings(BaseSettings):
     smtp_password: Optional[str] = None
     alert_email: Optional[str] = None
 
-    # Ollama (Local LLM)
-    ollama_url: str = "http://ollama:11434"
-    ollama_model: str = "llama3.1:8b"
+    # Die lokale KI (Ollama) ist am 21.12.2026 entfernt worden: acht Gigabyte
+    # Arbeitsspeicher, wiederholte Abstuerze, und ein Urteil, das die
+    # Stichwort- und Ortsbewertung inzwischen selbst faellt. Lagebericht und
+    # Nachrichtenrelevanz arbeiten regelbasiert.
 
     # MQTT / Home Assistant
     mqtt_broker: Optional[str] = None

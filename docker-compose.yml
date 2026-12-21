@@ -100,22 +100,6 @@ services:
       retries: 5
 
   # Optional: eigenes Ollama (Standard: Host-Ollama)
-  ollama:
-    image: ollama/ollama:latest
-    container_name: fws-ollama
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:11435:11434"
-    volumes:
-      - ollama_data:/root/.ollama
-    networks:
-      - fws-network
-    deploy:
-      resources:
-        limits:
-          memory: 8G
-    profiles: ["with-ollama"]
-
   # Interner Nginx nur lokal (Host-Nginx macht /fruelage)
   nginx:
     image: nginx:alpine
@@ -207,7 +191,6 @@ services:
 volumes:
   postgres_data:
   redis_data:
-  ollama_data:
   prometheus_data:
   grafana_data:
   uptime_data:
