@@ -191,4 +191,39 @@ class NotificationService {
     await _plugin.show(id, title, body,
         const NotificationDetails(android: details));
   }
+
+  /// Feste ID, damit die Warnung ersetzt statt gestapelt wird.
+  static const zugangVerlorenId = 777;
+
+  /// Der Server weist dieses Gerät ab — es bekommt KEINE Alarme mehr.
+  ///
+  /// Das ist der gefährliche Fall: Ein Handy, das still keine Alarme mehr
+  /// empfängt, sieht aus wie eine ruhige Lage. Darum eine deutliche Meldung,
+  /// einmal je Abweisung (der Aufrufer merkt sich, dass sie raus ist).
+  static Future<void> showZugangVerloren() async {
+    const details = AndroidNotificationDetails(
+      alertChannelId,
+      'Alarme',
+      importance: Importance.high,
+      priority: Priority.high,
+      category: AndroidNotificationCategory.error,
+      playSound: true,
+      enableVibration: true,
+      color: Color(0xFFCC1A1A),
+      styleInformation: BigTextStyleInformation(
+          'Der Server nimmt dieses Gerät nicht mehr an. Bis zur neuen '
+          'Kopplung kommen KEINE Alarme an.\n\nApp öffnen → Mehr → '
+          'Einstellungen → Gerät koppeln.'),
+    );
+    await _plugin.show(
+      zugangVerlorenId,
+      '⚠️ Keine Alarme mehr — Gerät nicht gekoppelt',
+      'Der Server nimmt dieses Gerät nicht mehr an. App öffnen und neu koppeln.',
+      const NotificationDetails(android: details),
+    );
+  }
+
+  static Future<void> clearZugangVerloren() async {
+    await _plugin.cancel(zugangVerlorenId);
+  }
 }

@@ -7,6 +7,8 @@ import '../services/app_state.dart';
 import '../services/background_service.dart';
 import '../services/notification_service.dart';
 import '../services/alarm_policy.dart';
+import '../services/zugang.dart';
+import 'kopplung_screen.dart';
 
 class EinstellungenScreen extends StatefulWidget {
   final ApiService api;
@@ -60,12 +62,21 @@ class _EinstellungenScreenState extends State<EinstellungenScreen> {
   }
 
   Future<void> _saveUrl() async {
-    final url = _urlController.text.trim();
-    if (url.isEmpty) return;
+    final url = normiereServerUrl(_urlController.text,
+        erlaubeLokal: lokalesHttpErlaubt);
+    if (url == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Ungültige Adresse — erlaubt ist nur https://…'),
+        backgroundColor: AppColors.red,
+      ));
+      return;
+    }
+    _urlController.text = url;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('server_url', url);
     widget.api.baseUrl = url;
     setState(() => _serverUrl = url);
+    BackgroundAlarmService.zugangGeaendert();
     if (mounted) {
       // Daten und WebSocket sofort mit der neuen URL neu verbinden
       context.read<AppState>().reconnect();
@@ -100,6 +111,10 @@ class _EinstellungenScreenState extends State<EinstellungenScreen> {
           _sectionTitle('Server-Benachrichtigungskanäle'),
           const SizedBox(height: 8),
           _buildToggleSection(),
+          const SizedBox(height: 24),
+          _sectionTitle('Zugang'),
+          const SizedBox(height: 8),
+          _buildZugangSection(),
           const SizedBox(height: 24),
           _sectionTitle('Server-Verbindung'),
           const SizedBox(height: 8),
@@ -429,6 +444,150 @@ class _EinstellungenScreenState extends State<EinstellungenScreen> {
 
   Widget _divider() => const Divider(color: AppColors.border, height: 1, indent: 46);
 
+  Future<void> _koppeln() async {
+    await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const KopplungScreen()));
+    if (!mounted) return;
+    setState(() => _serverUrl = widget.api.baseUrl);
+    _urlController.text = widget.api.baseUrl;
+  }
+
+  Future<void> _entkoppeln() async {
+    final ja = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('Kopplung entfernen?'),
+        content: const Text(
+          'Das Token wird von diesem Gerät gelöscht. Verlangt der Server eine '
+          'Anmeldung, kommen danach keine Alarme mehr an, bis das Gerät neu '
+          'gekoppelt ist.\n\nGesperrt wird das Token dadurch nicht — dafür '
+          'muss ein Admin das Gerät in der Geräteliste widerrufen.',
+          style: TextStyle(color: AppColors.textSecondary, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Abbrechen')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Entfernen',
+                  style: TextStyle(color: AppColors.red))),
+        ],
+      ),
+    );
+    if (ja != true || !mounted) return;
+    final state = context.read<AppState>();
+    await ZugangsSpeicher.vergessen();
+    await state.zugangGeaendert();
+    BackgroundAlarmService.zugangGeaendert();
+  }
+
+  Widget _buildZugangSection() {
+    final state = context.watch<AppState>();
+    final gekoppelt = state.gekoppelt;
+    final IconData icon;
+    final Color farbe;
+    final String status;
+    if (state.kopplungNoetig) {
+      icon = Icons.gpp_bad;
+      farbe = AppColors.red;
+      status = gekoppelt
+          ? 'Vom Server abgewiesen — gesperrt oder ungültig'
+          : 'Server verlangt eine Kopplung';
+    } else if (gekoppelt) {
+      icon = Icons.verified_user;
+      farbe = AppColors.green;
+      status = state.rolle != null
+          ? 'Gekoppelt · Rolle ${rollenName(state.rolle)}'
+          : 'Gekoppelt';
+    } else {
+      icon = Icons.shield_outlined;
+      farbe = AppColors.textMuted;
+      status = 'Nicht gekoppelt';
+    }
+
+    String? modusHinweis;
+    switch (state.serverModus) {
+      case 'offen':
+        modusHinweis = gekoppelt
+            ? null
+            : 'Der Server lässt noch Geräte ohne Kopplung zu. Das endet mit '
+                'der Umstellung — jetzt koppeln, dann bleibt die App verbunden.';
+      case 'uebergang':
+        modusHinweis = gekoppelt
+            ? null
+            : 'Übergangsphase: Lesen geht noch ohne Kopplung, bald nicht mehr.';
+      case 'pflicht':
+        modusHinweis = gekoppelt ? null : 'Ohne Kopplung keine Daten und keine Alarme.';
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+            color: state.kopplungNoetig ? AppColors.red : AppColors.border),
+      ),
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 22, color: farbe),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(status,
+                    style: const TextStyle(
+                        color: AppColors.textPrimary, fontSize: 14)),
+              ),
+            ],
+          ),
+          if (modusHinweis != null) ...[
+            const SizedBox(height: 8),
+            Text(modusHinweis,
+                style: const TextStyle(
+                    color: AppColors.textMuted, fontSize: 12, height: 1.35)),
+          ],
+          if (gekoppelt && !rolleReicht(state.rolle, 'einsatz') &&
+              state.rolle != null) ...[
+            const SizedBox(height: 8),
+            const Text(
+                'Mit der Rolle Lesen lassen sich Alarme nicht quittieren und '
+                'keine Einsätze melden.',
+                style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: _koppeln,
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.drkRed),
+                  icon: const Icon(Icons.link, size: 18),
+                  label: Text(gekoppelt ? 'Neu koppeln' : 'Gerät koppeln'),
+                ),
+              ),
+              if (gekoppelt) ...[
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  onPressed: _entkoppeln,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.textMuted,
+                    side: const BorderSide(color: AppColors.border),
+                  ),
+                  child: const Text('Entfernen'),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildServerSection() {
     return Container(
       padding: const EdgeInsets.all(14),
@@ -449,7 +608,7 @@ class _EinstellungenScreenState extends State<EinstellungenScreen> {
                   controller: _urlController,
                   style: const TextStyle(color: AppColors.textPrimary, fontSize: 14),
                   decoration: InputDecoration(
-                    hintText: 'http://192.168.1.100:8000',
+                    hintText: standardServer,
                     hintStyle: const TextStyle(color: AppColors.textDim),
                     filled: true,
                     fillColor: AppColors.background,
@@ -491,13 +650,20 @@ class _EinstellungenScreenState extends State<EinstellungenScreen> {
       ),
       child: Column(
         children: [
-          _infoRow('App-Version', '1.1.0'),
+          _infoRow('App-Version', '1.2.0'),
           const SizedBox(height: 8),
           _infoRow('Plattform', 'Android'),
           const SizedBox(height: 8),
           _infoRow('Hintergrunddienst', _bgServiceEnabled ? 'Aktiv' : 'Gestoppt'),
           const SizedBox(height: 8),
           _infoRow('Server', _serverUrl),
+          const SizedBox(height: 8),
+          _infoRow('Server-Modus', switch (context.watch<AppState>().serverModus) {
+            'offen' => 'offen (ohne Anmeldung)',
+            'uebergang' => 'Übergang',
+            'pflicht' => 'Anmeldung Pflicht',
+            _ => 'unbekannt',
+          }),
         ],
       ),
     );

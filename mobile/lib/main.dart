@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'theme/app_theme.dart';
 import 'services/api_service.dart';
 import 'services/app_state.dart';
 import 'services/background_service.dart';
 import 'services/notification_service.dart';
+import 'services/zugang.dart';
 import 'screens/lagebild_screen.dart';
 import 'screens/alarme_screen.dart';
 import 'screens/lagekarte_screen.dart';
@@ -22,24 +22,26 @@ void main() async {
     systemNavigationBarColor: AppColors.surface,
   ));
 
-  final prefs = await SharedPreferences.getInstance();
-  final serverUrl = prefs.getString('server_url') ?? 'http://10.0.2.2:8000';
+  // Alte Einträge (http, Emulator-Adresse) werden dabei auf https gehoben.
+  final serverUrl = await gespeicherterServer();
+  final token = await ZugangsSpeicher.token();
 
   await NotificationService.initialize();
   await NotificationService.requestPermissions();
   await BackgroundAlarmService.initialize();
 
-  runApp(FruewarnsystemApp(serverUrl: serverUrl));
+  runApp(FruewarnsystemApp(serverUrl: serverUrl, token: token));
 }
 
 class FruewarnsystemApp extends StatelessWidget {
   final String serverUrl;
-  const FruewarnsystemApp({super.key, required this.serverUrl});
+  final String? token;
+  const FruewarnsystemApp({super.key, required this.serverUrl, this.token});
 
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: (_) => AppState(api: ApiService(baseUrl: serverUrl)),
+      create: (_) => AppState(api: ApiService(baseUrl: serverUrl, token: token)),
       child: MaterialApp(
         title: 'DRK Frühwarnsystem',
         theme: appTheme(),
@@ -113,7 +115,7 @@ class _MainShellState extends State<MainShell> {
       fullscreenDialog: true,
       builder: (_) => KritischerAlarmScreen(
         alert: alert,
-        onAcknowledge: () => state.acknowledgeAlert(alert.id),
+        onAcknowledge: () => quittieren(context, state, alert.id),
       ),
     ));
   }

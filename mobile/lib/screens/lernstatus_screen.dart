@@ -34,7 +34,13 @@ class _LernstatusScreenState extends State<LernstatusScreen> {
   Future<void> _recompute() async {
     setState(() => _recomputing = true);
     final api = context.read<AppState>().api;
-    await api.recomputeCalibration();
+    final ok = await api.recomputeCalibration();
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(api.fehlerText('Neuberechnung fehlgeschlagen')),
+        backgroundColor: AppColors.red,
+      ));
+    }
     await _load();
     if (mounted) setState(() => _recomputing = false);
   }

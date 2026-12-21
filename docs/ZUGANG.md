@@ -70,6 +70,30 @@ Falsche Codes werden gebremst wie Fehlanmeldungen (siehe unten).
 Live-Verbindung. Danach antwortet der Server diesem Gerät mit 401, und die App muss
 neu gekoppelt werden.
 
+## In der App
+
+*Mehr → Einstellungen → Zugang → Gerät koppeln.* Dort den Code eintippen oder
+den ganzen QR-Inhalt (`fws-koppeln:…#CODE`) einfügen. Mit dem QR-Inhalt kommt die
+Server-Adresse gleich mit.
+
+- Das Token liegt im Android-Keystore (`flutter_secure_storage`), nicht in den
+  SharedPreferences. Rolle und Gerätename sind keine Geheimnisse und liegen dort.
+  `allowBackup=false`: Eine Sicherung soll nicht auf einem anderen Handy als
+  dieses Gerät gelten.
+- Nur https: `usesCleartextTraffic=false`. Eine eingetippte oder alte
+  gespeicherte `http://`-Adresse wird auf https gehoben. Die alte Emulator-Adresse
+  `10.0.2.2` wird durch den Produktionsserver ersetzt. Nur Debug-Builds dürfen
+  http, und auch das nur ins lokale Netz.
+- Weist der Server das Gerät ab (HTTP 401 oder WebSocket 4401), zeigt die App
+  „Gerät nicht gekoppelt“ mit einem Koppeln-Knopf statt „Verbindung
+  fehlgeschlagen“. Der Hintergrunddienst meldet einmal deutlich: **„Keine Alarme
+  mehr – Gerät nicht gekoppelt“**. Ein Handy, das still keine Alarme mehr bekommt,
+  sähe sonst aus wie eine ruhige Lage.
+- Fehlt die Rolle (HTTP 403), sagt die App das, z. B. beim Quittieren mit der
+  Rolle *lesen*. Vorher schlug das Quittieren still fehl.
+- Ende-zu-Ende-Test gegen einen echten Server:
+  `FWS_E2E_SERVER=http://127.0.0.1:8010 FWS_E2E_CODE=ABCD-EFGH flutter test test/e2e_server_test.dart`
+
 ## Live-Verbindung (WebSocket `/ws`)
 
 Das Token steht **nicht** in der URL, weil URLs in Proxy- und Server-Logs landen.
@@ -143,7 +167,9 @@ Mit `FWS_CORS_ORIGINS` lassen sich weitere Herkünfte kommagetrennt setzen.
 2. In der `.env` `FWS_SECRET_KEY` und `FWS_ADMIN_PASSWORD_HASH` setzen, den alten
    `FWS_ADMIN_PASSWORD`-Eintrag löschen und `FWS_WEBHOOK_GEHEIMNISSE` eintragen,
    falls Webhooks genutzt werden.
-3. Neue App-Version verteilen, Geräte koppeln.
+3. Neue App-Version (1.2.0) verteilen und die Geräte koppeln. Im Modus `offen`
+   läuft die neue App auch ungekoppelt weiter. Die Einstellungen zeigen dann
+   „Nicht gekoppelt“ und raten zur Kopplung.
 4. Auf `uebergang`, sobald die Geräte gekoppelt sind.
 5. Auf `pflicht`, wenn im Protokoll und in den Logs keine anonymen Abrufe mehr
    auftauchen.

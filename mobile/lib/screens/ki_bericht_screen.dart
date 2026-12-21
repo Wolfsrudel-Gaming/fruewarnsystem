@@ -79,7 +79,7 @@ class _KiBerichtScreenState extends State<KiBerichtScreen>
       SnackBar(
         content: Text(ok
             ? 'Bericht wird im Hintergrund erstellt — das dauert einen Moment'
-            : 'Neuberechnung konnte nicht gestartet werden'),
+            : api.fehlerText('Neuberechnung konnte nicht gestartet werden')),
         backgroundColor: ok ? AppColors.green : AppColors.red,
       ),
     );

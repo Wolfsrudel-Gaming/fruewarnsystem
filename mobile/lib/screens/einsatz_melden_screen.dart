@@ -116,8 +116,9 @@ class _EinsatzMeldenScreenState extends State<EinsatzMeldenScreen> {
 
     if (result == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Einsatz konnte nicht gespeichert werden'),
+        SnackBar(
+          content: Text(
+              api.fehlerText('Einsatz konnte nicht gespeichert werden')),
           backgroundColor: AppColors.red,
         ),
       );

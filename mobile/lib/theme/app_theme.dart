@@ -60,6 +60,13 @@ ThemeData appTheme() {
         side: const BorderSide(color: AppColors.border),
       ),
     ),
+    // Schrift auf Knöpfen weiß. Ohne das nimmt ein ElevatedButton die
+    // Primärfarbe als Schriftfarbe — und die ist DRK-Rot. Bei den Knöpfen,
+    // die ihren Hintergrund ebenfalls rot setzen, stand dann rote Schrift
+    // auf rotem Grund: ein leerer roter Balken.
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(foregroundColor: Colors.white),
+    ),
     appBarTheme: const AppBarTheme(
       backgroundColor: AppColors.surface,
       foregroundColor: AppColors.textPrimary,

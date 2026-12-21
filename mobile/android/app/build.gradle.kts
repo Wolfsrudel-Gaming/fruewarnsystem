@@ -26,7 +26,9 @@ android {
         applicationId = "de.drk.troisdorf.fruewarnsystem"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // 23 (Android 6): flutter_secure_storage braucht den Keystore mit
+        // AES, den es erst ab dort gibt. Darin liegt das Geraete-Token.
+        minSdk = 23
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName

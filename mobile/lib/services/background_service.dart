@@ -2,12 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'notification_service.dart';
+import 'zugang.dart';
 
 /// Hintergrund-Dienst: hält auch bei geschlossener App eine Verbindung
 /// zum Frühwarnsystem (WebSocket + Polling-Fallback) und schlägt bei
@@ -20,6 +23,15 @@ class BackgroundAlarmService {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(_prefEnabled) ?? true;
   }
+
+  /// Nach Kopplung, Entkopplung oder Serverwechsel: Der Dienst liest
+  /// Adresse und Token neu und verbindet sich neu.
+  static void zugangGeaendert() => benachrichtigeDienst();
+
+  /// Austauschbar für Tests — dort gibt es keinen Hintergrunddienst.
+  @visibleForTesting
+  static void Function() benachrichtigeDienst =
+      () => FlutterBackgroundService().invoke('zugang_neu');
 
   static Future<void> setEnabled(bool enabled) async {
     final prefs = await SharedPreferences.getInstance();
@@ -63,10 +75,36 @@ void onStart(ServiceInstance service) async {
   Timer? pollTimer;
   var stopped = false;
 
-  Future<String> baseUrl() async {
+  Future<String> baseUrl() => gespeicherterServer();
+
+  Map<String, String> kopf(String? token) => {
+        'Accept': 'application/json',
+        if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+      };
+
+  /// Der Server weist uns ab. Einmal deutlich warnen, nicht bei jedem
+  /// Versuch — der Merker steht in den Prefs, damit auch ein Neustart des
+  /// Dienstes nicht erneut meldet.
+  Future<void> abgewiesen() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
-    return prefs.getString('server_url') ?? 'http://10.0.2.2:8000';
+    if (prefs.getBool(ZugangsSpeicher.prefAbgewiesen) == true &&
+        prefs.getBool('bg_abweisung_gemeldet') == true) {
+      return;
+    }
+    await prefs.setBool(ZugangsSpeicher.prefAbgewiesen, true);
+    await prefs.setBool('bg_abweisung_gemeldet', true);
+    await NotificationService.showZugangVerloren();
+  }
+
+  Future<void> angenommen() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    if (prefs.getBool('bg_abweisung_gemeldet') == true) {
+      await prefs.setBool('bg_abweisung_gemeldet', false);
+      await prefs.setBool(ZugangsSpeicher.prefAbgewiesen, false);
+      await NotificationService.clearZugangVerloren();
+    }
   }
 
   Future<void> handleAlert(Map<String, dynamic> alert) async {
@@ -110,10 +148,17 @@ void onStart(ServiceInstance service) async {
   Future<void> pollAlerts() async {
     try {
       final url = await baseUrl();
+      final token = await ZugangsSpeicher.token();
       final resp = await http
-          .get(Uri.parse('$url/api/dashboard/alerts?active_only=true'))
+          .get(Uri.parse('$url/api/dashboard/alerts?active_only=true'),
+              headers: kopf(token))
           .timeout(const Duration(seconds: 20));
+      if (resp.statusCode == 401) {
+        await abgewiesen();
+        return;
+      }
       if (resp.statusCode != 200) return;
+      await angenommen();
       final data = jsonDecode(resp.body) as Map<String, dynamic>;
       for (final a in (data['alerts'] as List? ?? [])) {
         await handleAlert(a as Map<String, dynamic>);
@@ -124,23 +169,43 @@ void onStart(ServiceInstance service) async {
   // connect und scheduleReconnect rufen sich gegenseitig auf
   late final Future<void> Function() connect;
 
-  void scheduleReconnect() {
+  void scheduleReconnect(WebSocketChannel? von) {
+    // Rückruf einer schon ersetzten Verbindung ignorieren.
+    if (von != null && !identical(von, channel)) return;
     if (stopped) return;
+    var warten = const Duration(seconds: 30);
+    if (von?.closeCode == wsNichtAngemeldet) {
+      abgewiesen();
+      // Ohne neues Token wird es nicht besser; nach einer Kopplung weckt
+      // uns 'zugang_neu' ohnehin sofort.
+      warten = const Duration(minutes: 5);
+    }
     reconnectTimer?.cancel();
-    reconnectTimer = Timer(const Duration(seconds: 30), connect);
+    reconnectTimer = Timer(warten, connect);
   }
 
   connect = () async {
     if (stopped) return;
     try {
       final url = await baseUrl();
+      final token = await ZugangsSpeicher.token();
       final wsUrl = url.replaceFirst('http', 'ws');
-      channel = WebSocketChannel.connect(Uri.parse('$wsUrl/ws'));
-      channel!.stream.listen(
+      final ch = WebSocketChannel.connect(Uri.parse('$wsUrl/ws'));
+      channel = ch;
+      // Fehler beim Aufbau kommen auch über den Strom (onError) — hier nur
+      // verhindern, dass `ready` sie zusätzlich unbehandelt wirft.
+      ch.ready.catchError((_) {});
+      // Token als erste Nachricht, nicht in der URL (die steht in Logs).
+      if (token != null && token.isNotEmpty) {
+        ch.sink.add(jsonEncode({'typ': 'anmeldung', 'token': token}));
+      }
+      ch.stream.listen(
         (data) {
           try {
             final msg = jsonDecode(data as String) as Map<String, dynamic>;
-            if (msg['type'] == 'alert' && msg['alert'] is Map<String, dynamic>) {
+            if (msg['typ'] == 'angemeldet') {
+              angenommen();
+            } else if (msg['type'] == 'alert' && msg['alert'] is Map<String, dynamic>) {
               // Der Eskalations-Marker steht auf Nachrichtenebene
               handleAlert({
                 ...msg['alert'] as Map<String, dynamic>,
@@ -153,13 +218,22 @@ void onStart(ServiceInstance service) async {
             }
           } catch (_) {}
         },
-        onError: (_) => scheduleReconnect(),
-        onDone: () => scheduleReconnect(),
+        onError: (_) => scheduleReconnect(ch),
+        onDone: () => scheduleReconnect(ch),
       );
     } catch (_) {
-      scheduleReconnect();
+      scheduleReconnect(null);
     }
   };
+
+  service.on('zugang_neu').listen((_) async {
+    reconnectTimer?.cancel();
+    final alt = channel;
+    channel = null;
+    await alt?.sink.close();
+    await connect();
+    await pollAlerts();
+  });
 
   service.on('stop').listen((_) async {
     stopped = true;

@@ -74,6 +74,7 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
     if (_outcome == null) return;
     setState(() => _saving = true);
 
+    final api = context.read<AppState>().api;
     final ok = await context.read<AppState>().submitFeedback(
           alertId: widget.alert.id,
           outcome: _outcome!,
@@ -92,7 +93,7 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
       SnackBar(
         content: Text(ok
             ? 'Danke — das System lernt aus dieser Rückmeldung'
-            : 'Rückmeldung konnte nicht gespeichert werden'),
+            : api.fehlerText('Rückmeldung konnte nicht gespeichert werden')),
         backgroundColor: ok ? AppColors.green : AppColors.red,
       ),
     );

@@ -5,6 +5,7 @@ import 'api_service.dart';
 import 'websocket_service.dart';
 import 'alarm_policy.dart';
 import 'notification_service.dart';
+import 'zugang.dart';
 
 class AppState extends ChangeNotifier {
   final ApiService api;
@@ -44,6 +45,63 @@ class AppState extends ChangeNotifier {
   String? error;
   bool wsConnected = false;
 
+  // --- Zugang (Audit 21.12.2026, Teil C) ---
+
+  /// Der Server hat dieses Gerät abgewiesen: kein Token, falsches Token oder
+  /// gesperrt. Die Oberfläche bietet dann die Kopplung an — statt nur
+  /// „Verbindung fehlgeschlagen" zu zeigen, was hier in die Irre führt.
+  bool kopplungNoetig = false;
+
+  /// Rolle, die der Server diesem Gerät zuschreibt (lesen/einsatz/admin),
+  /// `null` = anonym.
+  String? rolle;
+
+  /// Zugangsmodus des Servers (offen/uebergang/pflicht), soweit bekannt.
+  String? serverModus;
+
+  /// Ist das Gerät gekoppelt (Token vorhanden)?
+  bool get gekoppelt => api.token != null && api.token!.isNotEmpty;
+
+  /// Darf dieses Gerät Einsatzaktionen auslösen? Im offenen Modus ohne
+  /// Token lässt der Server noch alles zu.
+  bool get darfEinsatz =>
+      rolleReicht(rolle, 'einsatz') || (!gekoppelt && serverModus == 'offen');
+
+  void _abgewiesen() {
+    if (kopplungNoetig) return;
+    kopplungNoetig = true;
+    ZugangsSpeicher.abgewiesenMerken(true);
+    notifyListeners();
+  }
+
+  /// Beim Server nachfragen, mit welchem Zugang wir sprechen.
+  Future<void> pruefeZugang() async {
+    final z = await api.fetchZugang();
+    if (z == null) return; // Netzfehler — Stand behalten
+    serverModus = z['modus'] as String? ?? serverModus;
+    final angemeldet = z['angemeldet'] == true;
+    rolle = angemeldet ? z['rolle'] as String? : null;
+    if (angemeldet) {
+      kopplungNoetig = false;
+      await ZugangsSpeicher.rolleMerken(rolle);
+      await ZugangsSpeicher.abgewiesenMerken(false);
+    } else if (z['abgewiesen'] == true || serverModus == 'pflicht') {
+      kopplungNoetig = true;
+    }
+    notifyListeners();
+  }
+
+  /// Nach Kopplung oder Entkopplung: Token neu laden und alles neu aufbauen.
+  Future<void> zugangGeaendert() async {
+    api.token = await ZugangsSpeicher.token();
+    api.verwerfeZwischenspeicher();
+    kopplungNoetig = false;
+    rolle = null;
+    _ws.reset(api.baseUrl, newToken: api.token);
+    await pruefeZugang();
+    await refreshAll();
+  }
+
   /// Wann zuletzt ein Abruf durchging. Solange ein Stand da ist, zeigt die
   /// App ihn weiter — mit Alter und Hinweis — statt alles durch eine
   /// Fehlermeldung zu ersetzen.
@@ -78,7 +136,9 @@ class AppState extends ChangeNotifier {
   }
 
   AppState({required this.api}) {
-    _ws = WebSocketService(baseUrl: api.baseUrl);
+    _ws = WebSocketService(baseUrl: api.baseUrl, token: api.token);
+    _ws.beiAbweisung = _abgewiesen;
+    api.beiAbweisung = _abgewiesen;
     _init();
   }
 
@@ -113,6 +173,8 @@ class AppState extends ChangeNotifier {
     ruhezeit = await RuhezeitEinstellung.laden();
     await refreshAll();
     _connectWs();
+    // Nicht abwarten: Die Lage soll nicht auf die Rollenabfrage warten.
+    pruefeZugang();
     _starteTakt();
   }
 
@@ -216,7 +278,8 @@ class AppState extends ChangeNotifier {
   void reconnect() {
     // Die Kennungen gelten nur für den alten Server.
     api.verwerfeZwischenspeicher();
-    _ws.reset(api.baseUrl);
+    _ws.reset(api.baseUrl, newToken: api.token);
+    pruefeZugang();
     refreshAll();
   }
 
@@ -258,7 +321,9 @@ class AppState extends ChangeNotifier {
       final neuesOverview = results[0] as OverviewData?;
       if (neuesOverview == null) {
         failedAttempts++;
-        error = 'Verbindung fehlgeschlagen';
+        error = api.letzterStatus == 401
+            ? 'Gerät nicht gekoppelt oder gesperrt'
+            : 'Verbindung fehlgeschlagen';
         wsConnected = _ws.isConnected;
         loading = false;
         _taktAnpassen();
@@ -288,6 +353,9 @@ class AppState extends ChangeNotifier {
       lastSuccess = DateTime.now();
       failedAttempts = 0;
       error = null;
+      // Ein falsches oder gesperrtes Token beantwortet der Server in JEDEM
+      // Modus mit 401 — kam die Lage durch, ist der Zugang in Ordnung.
+      kopplungNoetig = false;
 
       // Fallback: Kritische Alarme auch ohne WS-Event erkennen (z.B. App
       // war im Hintergrund, Poll findet neuen unquittierten Alarm >= 80).

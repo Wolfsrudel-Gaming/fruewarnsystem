@@ -13,11 +13,17 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
 
+    <!-- Nur https (Audit 21.12.2026, C): Ueber http gingen Geraete-Token und
+         Lagebild im Klartext uebers Netz. allowBackup=false: Einstellungen
+         und Kopplungsdaten gehoeren zu DIESEM Geraet; ein wiederhergestelltes
+         Backup auf einem anderen Handy soll nicht als dieses Geraet gelten.
+         Debug-Builds erlauben http zum Emulator-Host (src/debug). -->
     <application
         android:label="DRK Frühwarnsystem"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="false"
+        android:allowBackup="false">
         <activity
             android:name=".MainActivity"
             android:exported="true"

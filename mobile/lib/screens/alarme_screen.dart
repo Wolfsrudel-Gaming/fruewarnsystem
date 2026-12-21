@@ -162,7 +162,7 @@ class _AlarmeScreenState extends State<AlarmeScreen>
           return AlertCard(
             alert: alert,
             onAcknowledge:
-                alert.acknowledged ? null : () => state.acknowledgeAlert(alert.id),
+                alert.acknowledged ? null : () => quittieren(context, state, alert.id),
             onFeedback: pendingIds.contains(alert.id)
                 ? () => showFeedbackSheet(context, alert)
                 : null,
@@ -171,4 +171,18 @@ class _AlarmeScreenState extends State<AlarmeScreen>
       ),
     );
   }
+}
+
+/// Alarm quittieren und ein Scheitern SAGEN.
+///
+/// Vorher schlug das Quittieren still fehl — wer nicht die Rolle Einsatz hat
+/// oder nicht gekoppelt ist, hielt den Alarm für erledigt.
+Future<void> quittieren(BuildContext context, AppState state, int alertId) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final ok = await state.acknowledgeAlert(alertId);
+  if (ok) return;
+  messenger?.showSnackBar(SnackBar(
+    content: Text(state.api.fehlerText('Quittieren fehlgeschlagen')),
+    backgroundColor: AppColors.red,
+  ));
 }

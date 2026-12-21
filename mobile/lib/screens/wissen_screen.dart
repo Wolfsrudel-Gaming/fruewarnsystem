@@ -309,7 +309,9 @@ class _WissenScreenState extends State<WissenScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(success ? 'Gelöscht' : 'Löschen fehlgeschlagen'),
+        content: Text(success
+            ? 'Gelöscht'
+            : context.read<AppState>().api.fehlerText('Löschen fehlgeschlagen')),
         backgroundColor: success ? AppColors.green : AppColors.red,
       ),
     );
@@ -382,7 +384,9 @@ class _WissenEditorState extends State<_WissenEditor> {
     setState(() => _saving = false);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(ok ? 'Eintrag gespeichert' : 'Speichern fehlgeschlagen'),
+        content: Text(ok
+            ? 'Eintrag gespeichert'
+            : context.read<AppState>().api.fehlerText('Speichern fehlgeschlagen')),
         backgroundColor: ok ? AppColors.green : AppColors.red,
       ),
     );
