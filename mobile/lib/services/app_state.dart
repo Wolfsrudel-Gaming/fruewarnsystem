@@ -82,11 +82,51 @@ class AppState extends ChangeNotifier {
     _init();
   }
 
+  // --- Abstand der Abrufe, der Lage angepasst ---
+  //
+  // Vorher wurde starr jede Minute abgefragt, elf Endpunkte je Durchlauf, rund
+  // um die Uhr. Bei ruhiger Lage — dem Normalfall — ist das Datenvolumen ohne
+  // Gegenwert: Es ändert sich ja nichts.
+  //
+  // Wichtig: Das verzögert KEINEN Alarm. Der Server schiebt Änderungen über
+  // die WebSocket-Verbindung aktiv zu und löst damit sofort einen Abruf aus
+  // (siehe _connectWs). Das Abfragen im Takt ist nur das Netz darunter, falls
+  // die Verbindung steht oder abgerissen ist.
+  static const Duration _taktRuhe = Duration(minutes: 5);
+  static const Duration _taktLage = Duration(seconds: 60);
+  // Reißt die Verbindung, wird häufiger versucht — aber nicht im Sekundentakt.
+  static const Duration _taktGetrennt = Duration(seconds: 30);
+
+  Duration _takt = _taktLage;
+
+  /// Welcher Takt passt zur aktuellen Lage?
+  Duration get passenderTakt {
+    if (error != null) return _taktGetrennt;
+    if (alerts.any((a) => !a.acknowledged)) return _taktLage;
+    final stufe = assessment?.level;
+    if (stufe != null && stufe != 'ruhe') return _taktLage;
+    if ((overview?.overallScore ?? 0) >= 40) return _taktLage;
+    return _taktRuhe;
+  }
+
   Future<void> _init() async {
     ruhezeit = await RuhezeitEinstellung.laden();
     await refreshAll();
     _connectWs();
-    _pollTimer = Timer.periodic(const Duration(seconds: 60), (_) => refreshAll());
+    _starteTakt();
+  }
+
+  void _starteTakt() {
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(_takt, (_) => refreshAll());
+  }
+
+  /// Nach jedem Abruf prüfen, ob der Takt noch passt.
+  void _taktAnpassen() {
+    final neu = passenderTakt;
+    if (neu == _takt) return;
+    _takt = neu;
+    _starteTakt();
   }
 
   void _connectWs() {
@@ -174,6 +214,8 @@ class AppState extends ChangeNotifier {
 
   /// Nach Aenderung der Server-URL: Verbindung neu aufbauen.
   void reconnect() {
+    // Die Kennungen gelten nur für den alten Server.
+    api.verwerfeZwischenspeicher();
     _ws.reset(api.baseUrl);
     refreshAll();
   }
@@ -219,6 +261,7 @@ class AppState extends ChangeNotifier {
         error = 'Verbindung fehlgeschlagen';
         wsConnected = _ws.isConnected;
         loading = false;
+        _taktAnpassen();
         notifyListeners();
         return;
       }
@@ -257,6 +300,7 @@ class AppState extends ChangeNotifier {
     }
     wsConnected = _ws.isConnected;
     loading = false;
+    _taktAnpassen();
     notifyListeners();
   }
 

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -13,6 +14,7 @@ from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.config import settings
 from app.models.database import init_db
+from app.api.sparsam import ETagMiddleware
 from app.api.routes import dashboard, system, auth, webhooks, analysis
 from app.api.websocket.manager import ws_manager
 from app.collectors.water.pegel_collector import collect_water_levels
@@ -298,6 +300,16 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Datenvolumen sparen — die App laeuft auf Mobilfunk und fragt jede Minute elf
+# Endpunkte ab. Einzelheiten in app/api/sparsam.py.
+#
+# Reihenfolge: Zuletzt hinzugefuegt heisst aussen. GZip muss aussen liegen,
+# damit es die fertige Antwort komprimiert; die Kennung wird darunter auf dem
+# UNKOMPRIMIERTEN Inhalt gebildet und bleibt dadurch stabil, egal ob der
+# Abrufer Kompression beherrscht.
+app.add_middleware(ETagMiddleware)
+app.add_middleware(GZipMiddleware, minimum_size=500, compresslevel=6)
 
 Instrumentator().instrument(app).expose(app)
 

@@ -15,7 +15,10 @@ class ApiService {
 
   ApiService({this.baseUrl = 'http://10.0.2.2:8000'});
 
-  void dispose() => _client.close();
+  void dispose() {
+    _client.close();
+    verwerfeZwischenspeicher();
+  }
 
   /// Ein kurzer Aussetzer darf keinen Fehler erzeugen.
   ///
@@ -26,15 +29,58 @@ class ApiService {
   static const int _versuche = 2;
   static const Duration _wartenVorWiederholung = Duration(milliseconds: 600);
 
+  /// Kennung und letzter Inhalt je Endpunkt.
+  ///
+  /// Der Server schickt zu jeder Antwort eine Kennung (ETag) aus ihrem
+  /// Inhalt. Schicken wir sie beim nächsten Mal mit und hat sich nichts
+  /// geändert, antwortet er mit 304 und OHNE Inhalt — bei einer ruhigen Lage,
+  /// also dem Normalfall, kostet ein Abruf dann nur noch die Kopfzeilen.
+  ///
+  /// Die App läuft auf Mobilfunk: Elf Endpunkte im Minutentakt waren
+  /// unkomprimiert rund 6 GB im Monat. Mit Kompression und diesem Verfahren
+  /// bleiben davon etwa 160 MB.
+  final Map<String, String> _etags = {};
+  final Map<String, Map<String, dynamic>> _letzterStand = {};
+
+  /// Zwischenspeicher leeren — nach einem Serverwechsel ist er wertlos.
+  void verwerfeZwischenspeicher() {
+    _etags.clear();
+    _letzterStand.clear();
+  }
+
   Future<Map<String, dynamic>?> _getJson(String path) async {
     for (var versuch = 1; versuch <= _versuche; versuch++) {
       try {
+        final kennung = _etags[path];
         final resp = await _client.get(
           Uri.parse('$baseUrl$path'),
-          headers: {'Accept': 'application/json'},
+          headers: {
+            'Accept': 'application/json',
+            'Accept-Encoding': 'gzip',
+            if (kennung != null) 'If-None-Match': kennung,
+          },
         ).timeout(const Duration(seconds: 15));
+
+        // Unverändert: Der Server hat nichts geschickt, wir nehmen den
+        // letzten Stand. Das ist KEIN veralteter Wert aus einem blinden
+        // Zwischenspeicher — der Server hat gerade bestätigt, dass er
+        // weiterhin gilt.
+        if (resp.statusCode == 304) {
+          final stand = _letzterStand[path];
+          if (stand != null) return stand;
+          // Kennung ohne Inhalt: einmal ohne Kennung nachfordern.
+          _etags.remove(path);
+          continue;
+        }
+
         if (resp.statusCode == 200) {
-          return jsonDecode(resp.body) as Map<String, dynamic>;
+          final daten = jsonDecode(resp.body) as Map<String, dynamic>;
+          final neueKennung = resp.headers['etag'];
+          if (neueKennung != null) {
+            _etags[path] = neueKennung;
+            _letzterStand[path] = daten;
+          }
+          return daten;
         }
         // Serverseitige Fehler (5xx) sind oft vorübergehend, 4xx nicht —
         // einen Tippfehler im Pfad wiederholt zu senden bringt nichts.

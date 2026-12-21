@@ -372,7 +372,11 @@ async def get_news(
                 "category": n.category,
                 "relevance_score": n.relevance_score,
                 "is_relevant": n.is_relevant,
-                "ai_analysis": n.ai_analysis,
+                # ai_analysis wird nicht mehr mitgeschickt. Die lokale KI ist
+                # am 21.12.2026 entfernt worden; die Spalte enthaelt nur noch
+                # Altbestand, den keine Ansicht auswertet. Bei bis zu 200
+                # Meldungen je Abruf war sie der groesste Einzelposten in
+                # dieser Antwort — und die App laeuft auf Mobilfunk.
                 "published_at": n.published_at.isoformat() if n.published_at else None,
                 "created_at": n.created_at.isoformat() if n.created_at else None,
             }
